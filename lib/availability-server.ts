@@ -28,6 +28,7 @@ import {
   resolveExpertId,
 } from '@/lib/availability-store'
 import { EXPERTS } from '@/lib/data/experts'
+import { computeSessionBounds } from '@/lib/email/scheduler'
 
 export interface EffectiveDayInfo {
   isOpen: boolean
@@ -501,9 +502,19 @@ export async function loadExpertBookings(
   try {
     return await withRetry(async () => {
       const bookingsCol = await getBookingsCollection()
+      const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000)
+
       const query: any = {
         expertId: expertObjectId,
         status: { $in: ['pending', 'awaiting_payment', 'awaiting_verification', 'confirmed'] },
+        // If an unpaid card checkout has been lingering for >30m, ignore it so the slot is available
+        $nor: [
+          {
+            paymentMethod: 'kashier',
+            status: 'awaiting_payment',
+            createdAt: { $lt: thirtyMinsAgo },
+          },
+        ],
       }
       if (dateStr) {
         query.date = dateStr
@@ -596,15 +607,12 @@ export async function getExpertSlotsForDate(
     busyIntervals.push({ start: bStart, end: bEnd })
   }
 
-  // Check past hours and minimum booking notice requirement
+  // Check past hours and minimum booking notice requirement (using Africa/Cairo consistently)
   const now = new Date()
-  const todayISO = toISODate(now)
-  const isToday = dateStr === todayISO
-  const currentMinutesFromMidnight = now.getHours() * 60 + now.getMinutes() + 15
-
   const minNotice = Math.max(0, Number(minNoticeHours) || 0)
-  const minBookingCutoff = new Date(now.getTime() + (minNotice > 0 ? minNotice * 60 * 60 * 1000 : 15 * 60 * 1000))
-  const [slotYear, slotMonth, slotDay] = dateStr.split('-').map(Number)
+  const minBookingCutoff = minNotice > 0
+    ? new Date(now.getTime() + minNotice * 60 * 60 * 1000)
+    : now
 
   const slots: TimeSlot[] = []
 
@@ -613,14 +621,9 @@ export async function getExpertSlotsForDate(
     const slotEndWithBuffer = t + duration + reqBuffer
     const timeLabel = minutesToTime(slotStart)
 
-    if (isToday && slotStart <= currentMinutesFromMidnight) {
-      slots.push({ time: timeLabel, available: false })
-      continue
-    }
-
-    // Minimum notice cutoff check
-    const slotDateTime = new Date(slotYear, slotMonth - 1, slotDay, Math.floor(slotStart / 60), slotStart % 60, 0)
-    if (slotDateTime.getTime() < minBookingCutoff.getTime()) {
+    // Past / minimum notice cutoff check in Africa/Cairo
+    const slotDateTime = computeSessionBounds(dateStr, timeLabel, duration, 'Africa/Cairo').sessionStartAt
+    if (slotDateTime.getTime() <= now.getTime() || (minNotice > 0 && slotDateTime.getTime() < minBookingCutoff.getTime())) {
       slots.push({ time: timeLabel, available: false })
       continue
     }
@@ -661,7 +664,9 @@ export async function getExpertUpcomingDays(
   const now = new Date()
   const reqDuration = Math.max(1, Number(consultationDurationMinutes) || 30)
   const minNotice = Math.max(0, Number(minNoticeHours) || 0)
-  const minBookingCutoff = new Date(now.getTime() + (minNotice > 0 ? minNotice * 60 * 60 * 1000 : 15 * 60 * 1000))
+  const minBookingCutoff = minNotice > 0
+    ? new Date(now.getTime() + minNotice * 60 * 60 * 1000)
+    : now
 
   const candidateDates: string[] = []
   for (let offset = 0; candidateDates.length < count; offset++) {
@@ -699,15 +704,13 @@ export async function getExpertUpcomingDays(
         })
         continue
       }
-      const latestSlotStartDateTime = new Date(
-        y,
-        m - 1,
-        d,
-        Math.floor(latestStartMins / 60),
-        latestStartMins % 60,
-        0
-      )
-      if (latestSlotStartDateTime.getTime() < minBookingCutoff.getTime()) {
+      const latestSlotStartDateTime = computeSessionBounds(
+        dateStr,
+        minutesToTime(latestStartMins),
+        reqDuration,
+        'Africa/Cairo'
+      ).sessionStartAt
+      if (latestSlotStartDateTime.getTime() <= now.getTime() || (minNotice > 0 && latestSlotStartDateTime.getTime() < minBookingCutoff.getTime())) {
         days.push({
           date: dateStr,
           hasSlots: false,
@@ -742,15 +745,13 @@ export async function getExpertUpcomingDays(
         })
         continue
       }
-      const latestSlotStartDateTime = new Date(
-        y,
-        m - 1,
-        d,
-        Math.floor(latestStartMins / 60),
-        latestStartMins % 60,
-        0
-      )
-      if (latestSlotStartDateTime.getTime() < minBookingCutoff.getTime()) {
+      const latestSlotStartDateTime = computeSessionBounds(
+        dateStr,
+        minutesToTime(latestStartMins),
+        reqDuration,
+        'Africa/Cairo'
+      ).sessionStartAt
+      if (latestSlotStartDateTime.getTime() <= now.getTime() || (minNotice > 0 && latestSlotStartDateTime.getTime() < minBookingCutoff.getTime())) {
         days.push({
           date: dateStr,
           hasSlots: false,

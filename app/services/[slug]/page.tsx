@@ -4,6 +4,14 @@ import { getServicesCollection, getExpertsCollection, getReviewsCollection, toOb
 import { isAllowedMvpCategory, isAllowedMvpSubcategory } from '@/lib/data/categories'
 import { stripUnverifiedAccreditationClaims } from '@/lib/services/service-validation'
 import { ServiceDetailView } from '@/components/service/service-detail-view'
+import { getServerGeo } from '@/lib/geo/server'
+import {
+  getServicePriceForMarket,
+  isServiceAvailableInMarket,
+  getServiceMarkets,
+} from '@/lib/geo/markets'
+
+export const dynamic = 'force-dynamic'
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -38,7 +46,7 @@ async function fetchPublicServiceAndExpert(slug: string): Promise<{
   const reviewsCol = await getReviewsCollection()
   const [expert, reviews] = await Promise.all([
     service.expertId &&
-    (service.expertId instanceof ObjectId || ObjectId.isValid(String(service.expertId)))
+      (service.expertId instanceof ObjectId || ObjectId.isValid(String(service.expertId)))
       ? getExpertsCollection().then((col) => col.findOne({ _id: toObjectId(service.expertId) }))
       : Promise.resolve(null),
     reviewsCol
@@ -144,11 +152,11 @@ export default async function ServicePage({ params }: PageProps) {
     const computedRating =
       reviews.length > 0
         ? Number(
-            (
-              reviews.reduce((sum, r) => sum + Number(r.serviceRating || r.expertRating || 5), 0) /
-              reviews.length
-            ).toFixed(1)
-          )
+          (
+            reviews.reduce((sum, r) => sum + Number(r.serviceRating || r.expertRating || 5), 0) /
+            reviews.length
+          ).toFixed(1)
+        )
         : Number(service.rating || 0)
 
     const verifiedAccreditation = Boolean(service.hasVerifiedAccreditationAuthorization)
@@ -165,9 +173,16 @@ export default async function ServicePage({ params }: PageProps) {
         ar: stripUnverifiedAccreditationClaims(service.description?.ar || ''),
       }
 
+    const geo = await getServerGeo()
+    const visitorMarket = geo.market
+    const isAvailableInVisitorMarket = isServiceAvailableInMarket(service, visitorMarket)
+    const resolvedPrice = getServicePriceForMarket(service, visitorMarket)
+    const availableMarkets = getServiceMarkets(service)
+
     const serviceTitle = safeTitle?.en || safeTitle?.ar || 'Consultation Session'
     const serviceDesc = safeDescription?.en || safeDescription?.ar || ''
-    const price = service.pricing?.prices?.EGP ?? 0
+    const price = resolvedPrice?.amount ?? service.pricing?.prices?.EGP ?? 0
+    const priceCurrency = resolvedPrice?.currency || 'EGP'
     const expertName = expert?.name || 'Verified Expert'
     const isEvent = service.bookingType === 'WORKSHOP' || service.bookingType === 'WEBINAR'
     const image = service.thumbnailUrl || (service.categorySlug ? `/categories/${service.categorySlug}.png` : expert?.image || '/testFavsmall.png')
@@ -189,6 +204,11 @@ export default async function ServicePage({ params }: PageProps) {
     initialService = JSON.parse(
       JSON.stringify({
         ...restService,
+        isAvailableInVisitorMarket,
+        visitorMarket: geo.market,
+        visitorCountry: geo.country,
+        resolvedPrice,
+        availableMarkets,
         ...(safeEvent ? { event: safeEvent } : {}),
         title: safeTitle,
         description: safeDescription,
@@ -267,7 +287,7 @@ export default async function ServicePage({ params }: PageProps) {
         offers: {
           '@type': 'Offer',
           price,
-          priceCurrency: 'EGP',
+          priceCurrency,
           availability: 'https://schema.org/InStock',
           url: `${baseUrl}/services/${slug}`,
         },
@@ -287,7 +307,7 @@ export default async function ServicePage({ params }: PageProps) {
         offers: {
           '@type': 'Offer',
           price,
-          priceCurrency: 'EGP',
+          priceCurrency,
           availability: 'https://schema.org/InStock',
           url: `${baseUrl}/services/${slug}`,
         },

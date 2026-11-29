@@ -52,9 +52,9 @@ export async function GET(request: Request) {
         const servicesCol = await getServicesCollection()
         const sDoc = await servicesCol.findOne({ _id: toObjectId(serviceId) })
         if (sDoc && sDoc.minNoticeHours !== undefined) {
-          minNoticeHours = Number(sDoc.minNoticeHours)
+          minNoticeHours = Math.max(0, Number(sDoc.minNoticeHours))
         } else if (sDoc) {
-          minNoticeHours = 24 // default: day before
+          minNoticeHours = 0
         }
       } catch (err) {
         // fallback
@@ -657,21 +657,30 @@ export async function POST(request: Request) {
       }
     }
 
-    const minNoticeHours = serviceDoc?.minNoticeHours !== undefined ? Number(serviceDoc.minNoticeHours) : 24
+    const minNoticeHours =
+      serviceDoc?.minNoticeHours !== undefined ? Math.max(0, Number(serviceDoc.minNoticeHours)) : 0
     const bounds = computeSessionBounds(date, time, verifiedDuration, 'Africa/Cairo')
     const now = new Date()
-    const minBookingCutoff = new Date(now.getTime() + (minNoticeHours > 0 ? minNoticeHours * 60 * 60 * 1000 : 15 * 60 * 1000))
 
-    if (bounds.sessionStartAt.getTime() < minBookingCutoff.getTime()) {
-      const noticeMsg = minNoticeHours === 0
-        ? 'in advance'
-        : minNoticeHours === 24
+    if (minNoticeHours > 0) {
+      const minBookingCutoff = new Date(now.getTime() + minNoticeHours * 60 * 60 * 1000)
+      if (bounds.sessionStartAt.getTime() < minBookingCutoff.getTime()) {
+        const noticeMsg = minNoticeHours === 24
           ? 'at least 1 day (24 hours) in advance (the day before)'
           : `at least ${Math.round(minNoticeHours / 24)} days in advance`
+        return NextResponse.json(
+          {
+            success: false,
+            error: `This service requires booking ${noticeMsg}. Please select an upcoming eligible slot.`,
+          },
+          { status: 400 },
+        )
+      }
+    } else if (bounds.sessionStartAt.getTime() <= now.getTime()) {
       return NextResponse.json(
         {
           success: false,
-          error: `This service requires booking ${noticeMsg}. Please select an upcoming eligible slot.`,
+          error: 'This time slot has already passed. Please select an upcoming eligible slot.',
         },
         { status: 400 },
       )

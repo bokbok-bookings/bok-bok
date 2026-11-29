@@ -368,10 +368,17 @@ export type BookingStatus =
   | 'waitlisted'
   | 'cancelled'
   | 'rejected'
+  | 'failed'
 
 export type EventRegistrationType = 'seat' | 'waitlist' | 'interest'
 
-export type PaymentStatus = 'pending' | 'receipt_uploaded' | 'verified' | 'rejected'
+export type PaymentStatus =
+  | 'pending'
+  | 'awaiting_payment'
+  | 'receipt_uploaded'
+  | 'verified'
+  | 'rejected'
+  | 'failed'
 
 export type AttendanceStatus =
   | 'pending'
@@ -506,10 +513,17 @@ export interface BookingDoc {
   timezone?: string
   sessionStartAt?: Date
   sessionEndAt?: Date
-  paymentMethod?: 'instapay'
+  paymentMethod?: 'instapay' | 'kashier'
   paymentStatus?: PaymentStatus
   paymentReceiptUrl?: string
   paymentReceiptPublicId?: string
+  kashierSessionId?: string
+  kashierTransactionId?: string
+  kashierResponseMessage?: string
+  originalAmount?: number
+  originalCurrency?: string
+  chargedAmountEGP?: number
+  exchangeRate?: number
   adminNotes?: string
   verifiedBy?: ObjectId
   verifiedAt?: Date
@@ -741,6 +755,31 @@ export async function getReviewsCollection(): Promise<Collection<ReviewDoc>> {
   return db.collection<ReviewDoc>('reviews')
 }
 
+export interface PaymentProcessDoc {
+  _id?: ObjectId
+  bookingId?: string
+  bookingReference: string
+  method: 'instapay' | 'kashier' | 'card'
+  amount: number
+  currency: string
+  originalAmount?: number
+  originalCurrency?: string
+  exchangeRate?: number
+  chargedAmountEGP?: number
+  kashierSessionId?: string
+  kashierTransactionId?: string
+  kashierResponseMessage?: string
+  status: 'awaiting_payment' | 'verified' | 'failed'
+  createdAt: Date
+  verifiedAt?: Date
+  processedAt?: Date
+}
+
+export async function getPaymentProcessesCollection(): Promise<Collection<PaymentProcessDoc>> {
+  const db = await getDb()
+  return db.collection<PaymentProcessDoc>('payment_processes')
+}
+
 export async function getComplaintsCollection(): Promise<Collection<ComplaintDoc>> {
   const db = await getDb()
   return db.collection<ComplaintDoc>('complaints')
@@ -812,6 +851,9 @@ export async function ensureDbIndexes(): Promise<void> {
         safeCreateIndex(db.collection('bookings'), { expertAccessToken: 1 }, { sparse: true }),
         safeCreateIndex(db.collection('bookings'), { attendanceStatus: 1 }),
         safeCreateIndex(db.collection('bookings'), { sessionStartAt: 1, status: 1 }),
+        safeCreateIndex(db.collection('bookings'), { kashierSessionId: 1 }, { sparse: true }),
+        safeCreateIndex(db.collection('payment_processes'), { bookingReference: 1 }),
+        safeCreateIndex(db.collection('payment_processes'), { kashierSessionId: 1 }, { sparse: true }),
         safeCreateIndex(db.collection('email_logs'), { bookingId: 1 }),
         safeCreateIndex(db.collection('email_logs'), { status: 1, nextRetryAt: 1 }),
         safeCreateIndex(db.collection('attendance_logs'), { bookingId: 1, submittedAt: -1 }),

@@ -166,6 +166,21 @@ export function SiteFooter() {
                 </a>
               </li>
               <li>
+                <Link href={localeHref('/terms')} className="hover:text-primary transition-colors">
+                  {isAr ? 'الشروط والأحكام' : 'Terms & Conditions'}
+                </Link>
+              </li>
+              <li>
+                <Link href={localeHref('/privacy')} className="hover:text-primary transition-colors">
+                  {isAr ? 'سياسة الخصوصية' : 'Privacy Policy'}
+                </Link>
+              </li>
+              <li>
+                <Link href={localeHref('/refund-policy')} className="hover:text-primary transition-colors">
+                  {isAr ? 'سياسة الإلغاء والاسترداد' : 'Refund & Cancellation Policy'}
+                </Link>
+              </li>
+              <li>
                 <Link href={localeHref('/how-it-works')} className="hover:text-primary transition-colors">
                   {isAr ? 'آلية التحقق والاعتماد' : 'Verification Process'}
                 </Link>
@@ -193,10 +208,16 @@ export function SiteFooter() {
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-6 text-xs text-muted-foreground sm:flex-row">
           <p>© {currentYear} Bok Bok. {t.footer.allRightsReserved}</p>
           <div className="flex flex-wrap items-center gap-4 text-xs font-medium">
-            <span>{t.footer.tagline}</span>
+            <Link href={localeHref('/terms')} className="hover:text-primary transition-colors">
+              {isAr ? 'الشروط والأحكام' : 'Terms & Conditions'}
+            </Link>
             <span>•</span>
-            <Link href={localeHref('/how-it-works')} className="hover:text-primary transition-colors">
-              {t.footer.guidelines}
+            <Link href={localeHref('/privacy')} className="hover:text-primary transition-colors">
+              {isAr ? 'سياسة الخصوصية' : 'Privacy Policy'}
+            </Link>
+            <span>•</span>
+            <Link href={localeHref('/refund-policy')} className="hover:text-primary transition-colors">
+              {isAr ? 'سياسة الاسترداد' : 'Refund Policy'}
             </Link>
             <span>•</span>
             <LanguageSwitcher dropUp />

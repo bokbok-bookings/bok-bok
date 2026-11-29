@@ -51,19 +51,20 @@ export async function GET(request: Request, context: RouteContext) {
     const { searchParams } = new URL(request.url)
     const token = searchParams.get('token')
 
-    let bookingObjId
+    const bookingsCol = await getBookingsCollection()
+    let booking = null
     try {
-      bookingObjId = toObjectId(id)
+      booking = await bookingsCol.findOne({ _id: toObjectId(id) })
     } catch {
-      return NextResponse.json({ success: false, error: 'Invalid booking ID' }, { status: 400 })
+      // Fallback: allow lookup by human-readable booking reference (e.g. BK-4675)
+      booking = await bookingsCol.findOne({ reference: id })
     }
 
-    const bookingsCol = await getBookingsCollection()
-    const booking = await bookingsCol.findOne({ _id: bookingObjId })
-
-    if (!booking) {
+    if (!booking || !booking._id) {
       return NextResponse.json({ success: false, error: 'Booking not found' }, { status: 404 })
     }
+
+    const bookingObjId = booking._id
 
     // Authorization check: either valid token (client or expert), or logged-in client/expert/admin
     const session = await getSession()
@@ -225,6 +226,12 @@ export async function GET(request: Request, context: RouteContext) {
         status: booking.status,
         paymentMethod: booking.paymentMethod || (booking.paymentReceiptUrl ? 'instapay' : null),
         paymentStatus: booking.paymentStatus || null,
+        kashierTransactionId: booking.kashierTransactionId || null,
+        kashierResponseMessage: booking.kashierResponseMessage || null,
+        originalAmount: booking.originalAmount || null,
+        originalCurrency: booking.originalCurrency || null,
+        chargedAmountEGP: booking.chargedAmountEGP || null,
+        exchangeRate: booking.exchangeRate || null,
         hasPaymentReceipt: Boolean(booking.paymentReceiptUrl),
         cancellation: booking.cancellation || null,
         deliveryMode: booking.deliveryMode || 'ONLINE',

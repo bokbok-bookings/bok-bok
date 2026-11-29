@@ -26,6 +26,8 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
   const [booking, setBooking] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [paymentParam, setPaymentParam] = useState<'success' | 'failed' | null>(null)
+  const [paymentReason, setPaymentReason] = useState<string | null>(null)
 
   // Rescheduling states
   const [showReschedulePanel, setShowReschedulePanel] = useState(false)
@@ -103,8 +105,14 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const urlToken = new URLSearchParams(window.location.search).get('token') || ''
+      const sp = new URLSearchParams(window.location.search)
+      const urlToken = sp.get('token') || ''
       setToken(urlToken)
+      const p = sp.get('payment')
+      if (p === 'success' || p === 'failed') {
+        setPaymentParam(p)
+        setPaymentReason(sp.get('reason'))
+      }
       fetchBooking(urlToken)
     }
   }, [bookingId])
@@ -546,6 +554,52 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
       </header> */}
 
       <div className="mx-auto max-w-4xl px-4 sm:px-8 py-8 sm:py-12 space-y-8">
+        {/* Payment Confirmation or Failure Banners */}
+        {paymentParam === 'success' && (
+          <div className="rounded-3xl border border-emerald-300 bg-emerald-50/90 p-5 shadow-xs flex items-start gap-3.5">
+            <CheckCircle className="size-6 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-emerald-950">
+                {isAr ? 'تم تأكيد الدفع بنجاح عبر كاشير!' : 'Payment Successfully Confirmed via Kashier!'}
+              </h3>
+              <p className="text-xs text-emerald-800 leading-relaxed">
+                {isAr
+                  ? 'تم استلام المبلغ بنجاح وتأكيد موعدك، كما تم إنشاء رابط الاجتماع وإرسال بريد التأكيد إلى بريدك الإلكتروني.'
+                  : 'Your payment was successfully processed. Your session is confirmed and meeting details have been emailed to you.'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {(paymentParam === 'failed' || booking.status === 'failed') && (
+          <div className="rounded-3xl border border-rose-300 bg-rose-50/90 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <AlertCircle className="size-6 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-rose-950">
+                  {isAr ? 'فشلت عملية الدفع أو تم إلغاؤها' : 'Payment Failed or Cancelled'}
+                </h3>
+                <p className="text-xs text-rose-800 leading-relaxed">
+                  {paymentReason ||
+                    booking.kashierResponseMessage ||
+                    (isAr
+                      ? 'لم يتم خصم أي مبلغ من بطاقتك أو تم إلغاء العملية. يمكنك إعادة المحاولة الآن.'
+                      : 'Your payment was declined or cancelled. No funds were charged. You can retry anytime.')}
+                </p>
+              </div>
+            </div>
+            {booking.serviceId && (
+              <Link
+                href={`/services/${booking.serviceId}`}
+                className="shrink-0 inline-flex items-center justify-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-rose-700 transition shadow-xs"
+              >
+                <span>{isAr ? 'إعادة المحاولة وحجز موعد' : 'Retry Payment / Book Again'}</span>
+                <ArrowRight size={14} className={isAr ? 'rotate-180' : ''} />
+              </Link>
+            )}
+          </div>
+        )}
+
         {/* Booking Card */}
         <div className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-xs">
           <div className="mb-4 flex items-center justify-between">
@@ -600,20 +654,37 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                   ? 'bg-emerald-100 text-emerald-800'
                   : booking.status === 'awaiting_verification'
                     ? 'bg-amber-100 text-amber-800'
-                    : booking.status === 'rejected'
-                      ? 'bg-rose-100 text-rose-800'
-                      : 'bg-neutral-100 text-neutral-800'
+                    : booking.status === 'awaiting_payment'
+                      ? 'bg-amber-100 text-amber-800'
+                      : booking.status === 'failed' || booking.status === 'rejected'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-neutral-100 text-neutral-800'
                   }`}
               >
                 {booking.status === 'confirmed'
                   ? isAr ? 'مؤكد' : 'Confirmed'
                   : booking.status === 'awaiting_verification'
                     ? isAr ? 'قيد التحقق من التحويل' : 'Verification Pending'
-                    : booking.status}
+                    : booking.status === 'awaiting_payment'
+                      ? isAr ? 'في انتظار إتمام الدفع' : 'Awaiting Payment'
+                      : booking.status === 'failed'
+                        ? isAr ? 'فشلت عملية الدفع' : 'Payment Failed'
+                        : booking.status === 'rejected'
+                          ? isAr ? 'مرفوض' : 'Rejected'
+                          : booking.status}
               </span>
               <p className="text-xs font-bold text-primary mt-1.5">
-                {booking.amount} {isAr ? 'ج.م' : booking.currency}
+                {booking.originalCurrency && booking.originalCurrency !== 'EGP'
+                  ? `${booking.originalAmount || booking.amount} ${booking.originalCurrency}`
+                  : `${booking.amount} ${isAr ? 'ج.م' : booking.currency || 'EGP'}`}
               </p>
+              {booking.paymentMethod && (
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  {booking.paymentMethod === 'kashier'
+                    ? isAr ? 'دفع إلكتروني (كاشير)' : 'Online Payment (Kashier)'
+                    : isAr ? 'تحويل إنستاباي' : 'InstaPay Transfer'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -645,6 +716,41 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
               </p>
             </div>
           </div>
+
+          {/* Payment Details (Kashier / InstaPay) */}
+          {booking.paymentMethod === 'kashier' && (
+            <div className="mt-4 rounded-2xl border border-border bg-background p-4 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-muted-foreground">
+                  {isAr ? 'طريقة الدفع:' : 'Payment Method:'}
+                </span>
+                <span className="font-semibold text-primary">
+                  {isAr ? 'بطاقة بنكية / محفظة إلكترونية (كاشير)' : 'Card / Digital Wallet (Kashier)'}
+                </span>
+              </div>
+              {booking.kashierTransactionId && (
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-muted-foreground">
+                    {isAr ? 'رقم المعاملة (Kashier Ref):' : 'Transaction ID:'}
+                  </span>
+                  <span className="font-mono text-[11px] text-primary">{booking.kashierTransactionId}</span>
+                </div>
+              )}
+              {booking.chargedAmountEGP && booking.originalCurrency && booking.originalCurrency !== 'EGP' && (
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-muted-foreground">
+                    {isAr ? 'المبلغ المحصل والتحويل:' : 'Charged Amount & Exchange:'}
+                  </span>
+                  <span className="text-primary font-semibold">
+                    {booking.chargedAmountEGP} EGP{' '}
+                    <span className="text-muted-foreground text-[10px]">
+                      ({isAr ? 'سعر الصرف:' : 'Rate:'} 1 {booking.originalCurrency} = {booking.exchangeRate} EGP)
+                    </span>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* SECTION 1: Google Meet Access */}
           {isOnline && (
@@ -747,8 +853,8 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                   </h2>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${(booking.rescheduleCount || 0) >= (booking.maxReschedules || 2)
-                        ? 'bg-amber-100 text-amber-900 border-amber-200'
-                        : 'bg-secondary text-primary border-border'
+                      ? 'bg-amber-100 text-amber-900 border-amber-200'
+                      : 'bg-secondary text-primary border-border'
                       }`}
                   >
                     {isAr

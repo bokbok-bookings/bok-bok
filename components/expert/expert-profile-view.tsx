@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import React, { useState, useEffect, useMemo } from 'react'
-import { Clock, AlertCircle, ChevronLeft, ChevronRight, Star, CheckCircle2, Users, Video } from 'lucide-react'
+import { Clock, AlertCircle, ChevronLeft, ChevronRight, Star, CheckCircle2, Users, Video, CreditCard, ShieldCheck } from 'lucide-react'
 import { getExpertBySlug } from '@/lib/data/experts'
 import { getSubcategoryLabel } from '@/lib/data/categories'
 import type { DayAvailability, TimeSlot } from '@/lib/data/availability'
@@ -101,6 +101,23 @@ export function ExpertProfileView({ slug }: { slug: string }) {
   const [clientPhone, setClientPhone] = useState('')
   const [receiptUrl, setReceiptUrl] = useState('')
   const [uploadingReceipt, setUploadingReceipt] = useState(false)
+  const [visitorMarket, setVisitorMarket] = useState('EG')
+  const isEgypt = visitorMarket === 'EG'
+  const [paymentMethod, setPaymentMethod] = useState<'kashier' | 'instapay'>('kashier')
+  const [exchangeRateInfo, setExchangeRateInfo] = useState<{
+    rate: number
+    egpAmount: number
+  } | null>(null)
+  const [rateLoading, setRateLoading] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/geo')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.market) setVisitorMarket(data.market)
+      })
+      .catch(() => { })
+  }, [])
 
   const [bookingLoading, setBookingLoading] = useState(false)
   const [booked, setBooked] = useState(false)
@@ -273,6 +290,36 @@ export function ExpertProfileView({ slug }: { slug: string }) {
     }
   }, [selectedDate, profileId, duration, selectedService?._id, selectedService?.breakAfterMinutes])
 
+  useEffect(() => {
+    if (!isEgypt) {
+      setPaymentMethod('kashier')
+    }
+  }, [isEgypt])
+
+  useEffect(() => {
+    const currentResolvedPrice = (selectedService as any)?.resolvedPrice
+    const cur = currentResolvedPrice?.currency || 'EGP'
+    const amt = currentResolvedPrice?.amount || (selectedService?.pricing?.prices?.EGP ?? 0)
+
+    if (cur !== 'EGP' && amt > 0) {
+      setRateLoading(true)
+      fetch(`/api/payments/kashier/rate?currency=${cur}&amount=${amt}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success) {
+            setExchangeRateInfo({
+              rate: data.exchangeRate,
+              egpAmount: data.chargedAmountEGP,
+            })
+          }
+        })
+        .catch(() => { })
+        .finally(() => setRateLoading(false))
+    } else {
+      setExchangeRateInfo(null)
+    }
+  }, [selectedService])
+
   // Handle booking submission
   const handleBooking = async () => {
     if (!selectedService || !selectedDate || !selectedTime || !profile) return
@@ -280,7 +327,7 @@ export function ExpertProfileView({ slug }: { slug: string }) {
       alert(isAr ? 'يرجى إدخال الاسم بالكامل والبريد الإلكتروني' : 'Please enter your full name and email address')
       return
     }
-    if (!receiptUrl) {
+    if (paymentMethod === 'instapay' && !receiptUrl) {
       alert(isAr ? 'يرجى رفع إيصال تحويل إنستاباي لإتمام الحجز' : 'Please upload your InstaPay transfer receipt to complete the booking')
       return
     }
@@ -295,6 +342,34 @@ export function ExpertProfileView({ slug }: { slug: string }) {
       const currentCurrency = currentResolvedPrice
         ? currentResolvedPrice.currency
         : 'EGP'
+
+      if (paymentMethod === 'kashier') {
+        const res = await fetch('/api/payments/kashier/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            serviceId: selectedService?._id !== 'default' ? selectedService?._id : undefined,
+            expertId: profileId,
+            clientName: clientName.trim(),
+            clientEmail: clientEmail.trim(),
+            clientPhone: clientPhone.trim(),
+            date: selectedDate,
+            time: selectedTime,
+            durationMinutes: duration,
+            market: visitorMarket || 'EG',
+          }),
+        })
+
+        const data = await res.json()
+        if (data.success && data.sessionUrl) {
+          window.location.href = data.sessionUrl
+          return
+        } else {
+          alert(data.error || (isAr ? 'تعذر إنشاء جلسة الدفع عبر كاشير' : 'Failed to initialize Kashier payment session'))
+          setBookingLoading(false)
+          return
+        }
+      }
 
       const res = await fetch('/api/availability', {
         method: 'POST',
@@ -402,11 +477,11 @@ export function ExpertProfileView({ slug }: { slug: string }) {
   const avgExpertRating =
     expertReviews.length > 0
       ? (
-          expertReviews.reduce(
-            (sum, r) => sum + Number(r.expertRating || r.serviceRating || 5),
-            0
-          ) / expertReviews.length
-        ).toFixed(1)
+        expertReviews.reduce(
+          (sum, r) => sum + Number(r.expertRating || r.serviceRating || 5),
+          0
+        ) / expertReviews.length
+      ).toFixed(1)
       : profile.rating
 
   return (
@@ -951,114 +1026,195 @@ export function ExpertProfileView({ slug }: { slug: string }) {
                     />
                   </div>
 
-                  {/* Step 4: InstaPay Payment Instructions & Receipt Upload */}
-                  <div className="mt-4 rounded-2xl border border-white/15 bg-white/5 p-4 space-y-3">
+                  {/* Step 4: Payment Method Selection */}
+                  <div className="mt-4 space-y-3">
                     <p className="text-xs font-bold uppercase tracking-wider text-accent">
-                      {isAr ? '٤. الدفع عبر إنستاباي' : '4. InstaPay Payment'}
+                      {isAr ? '٤. وسيلة الدفع' : '4. Payment Method'}
                     </p>
-                    <div className="text-xs leading-relaxed text-white/80 space-y-1">
-                      <p>
-                        {isAr ? (
-                          <>حول مبلغ <strong>{currentPrice} {currentCurrencySymbol}</strong> لعنوان إنستاباي التالي:</>
-                        ) : (
-                          <>Transfer <strong>{currentPrice} {currentCurrencySymbol}</strong> to InstaPay address:</>
-                        )}
-                      </p>
-                      <p className="rounded-lg bg-black/40 px-2.5 py-1 font-mono text-[11px] font-bold text-white selection:bg-accent text-center">
-                        bokbok@instapay
-                      </p>
-                    </div>
 
-                    <div>
-                      <label className="block text-[11px] font-semibold text-white/70 mb-2">
-                        {isAr ? 'رفع إيصال التحويل:' : 'Upload Transfer Receipt:'}
-                      </label>
-                      {receiptUrl ? (
-                        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={receiptUrl}
-                              alt="Receipt"
-                              className="size-10 rounded-lg object-cover border border-emerald-400/40 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <p className="text-[11px] font-bold text-emerald-300 truncate">
-                                {isAr ? '✓ تم إرفاق الإيصال' : '✓ Receipt attached'}
-                              </p>
-                              <p className="text-[9px] text-emerald-400/70 truncate">
-                                {isAr ? 'تم التحقق والرفع بنجاح' : 'Compressed & verified'}
-                              </p>
-                            </div>
-                          </div>
-                          <CloudinaryUploadWidget
-                            folder="bokbok/receipts"
-                            fallbackType="receipt"
-                            onUploadStart={() => setUploadingReceipt(true)}
-                            onSuccess={(result) => {
-                              setReceiptUrl(result.url)
-                              setUploadingReceipt(false)
-                            }}
-                            onError={() => setUploadingReceipt(false)}
-                          >
-                            <button
-                              type="button"
-                              className="text-[10px] font-bold text-emerald-300 hover:text-white underline shrink-0 px-1.5 py-0.5"
-                            >
-                              {isAr ? 'استبدال' : 'Replace'}
-                            </button>
-                          </CloudinaryUploadWidget>
-                        </div>
-                      ) : uploadingReceipt ? (
-                        <div className="rounded-xl border border-dashed border-accent/60 bg-accent/10 p-3 text-center">
-                          <div className="flex items-center justify-center gap-2">
-                            <div className="size-3.5 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-                            <p className="text-[11px] font-bold text-accent">
-                              {isAr ? 'جاري رفع إيصال الدفع...' : 'Uploading transfer receipt...'}
-                            </p>
-                          </div>
-                        </div>
-                      ) : (
-                        <CloudinaryUploadWidget
-                          folder="bokbok/receipts"
-                          fallbackType="receipt"
-                          onUploadStart={() => setUploadingReceipt(true)}
-                          onSuccess={(result) => {
-                            setReceiptUrl(result.url)
-                            setUploadingReceipt(false)
-                          }}
-                          onError={() => setUploadingReceipt(false)}
-                          className="w-full"
+                    {/* Method Tabs for Egypt */}
+                    {isEgypt ? (
+                      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white/10 p-1 border border-white/15">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('kashier')}
+                          className={`flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-bold transition ${paymentMethod === 'kashier'
+                            ? 'bg-accent text-primary shadow-xs'
+                            : 'text-white/80 hover:text-white hover:bg-white/5'
+                            }`}
                         >
-                          <div className="group cursor-pointer rounded-xl border border-dashed border-white/25 bg-white/5 p-3 text-center transition hover:border-accent hover:bg-white/10">
-                            <p className="text-xs font-bold text-white group-hover:text-accent">
-                              {isAr ? '+ رفع إيصال الدفع' : '+ Upload Receipt'}
-                            </p>
-                            <p className="mt-0.5 text-[10px] text-white/50">
-                              {isAr ? 'رفع فوري مع ضغط وتأمين الملف' : 'Instant Cloudinary upload with compression'}
+                          <CreditCard size={14} />
+                          <span>{isAr ? 'بطاقة / محفظة' : 'Card / Wallet'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('instapay')}
+                          className={`flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-bold transition ${paymentMethod === 'instapay'
+                            ? 'bg-accent text-primary shadow-xs'
+                            : 'text-white/80 hover:text-white hover:bg-white/5'
+                            }`}
+                        >
+                          <span className="font-mono text-xs font-black">⚡</span>
+                          <span>{isAr ? 'إنستاباي' : 'InstaPay'}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-medium text-white/90">
+                        <CreditCard size={15} className="text-accent shrink-0" />
+                        <span>{isAr ? 'دفع إلكتروني فوري وآمن عبر كاشير (بطاقة بنكية)' : 'Instant secure payment via Kashier (Credit/Debit Card)'}</span>
+                      </div>
+                    )}
+
+                    {/* Kashier details / exchange rate */}
+                    {paymentMethod === 'kashier' && (
+                      <div className="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-white/70">{isAr ? 'المبلغ المستحق:' : 'Total Amount:'}</span>
+                          <span className="font-bold text-white">
+                            {currentPrice} {currentCurrencySymbol}
+                          </span>
+                        </div>
+                        {exchangeRateInfo && !isEgypt && (
+                          <div className="rounded-xl bg-white/10 p-2.5 text-[11px] text-white/90 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-white/70">{isAr ? 'المعادل بالجنيه المصري:' : 'Approx. in EGP:'}</span>
+                              <span className="font-bold text-accent">≈ {exchangeRateInfo.egpAmount.toLocaleString()} EGP</span>
+                            </div>
+                            <p className="text-[10px] text-white/50">
+                              {isAr
+                                ? `سعر الصرف البنكي المعتمد: 1 ${currentCurrencySymbol} = ${exchangeRateInfo.rate} EGP`
+                                : `Bank exchange rate: 1 ${currentCurrencySymbol} = ${exchangeRateInfo.rate} EGP`}
                             </p>
                           </div>
-                        </CloudinaryUploadWidget>
-                      )}
-                    </div>
+                        )}
+                        <p className="text-[11px] text-white/60 leading-relaxed">
+                          {isAr
+                            ? 'سيتم تحويلك لصفحة الدفع المشفرة التابعة لكاشير لإتمام العملية ببطاقتك البنكية بأمان.'
+                            : 'You will be redirected to Kashier’s secure hosted checkout to complete your card payment.'}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* InstaPay Upload (Egypt Only) */}
+                    {paymentMethod === 'instapay' && (
+                      <div className="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-3">
+                        <div className="text-xs leading-relaxed text-white/80 space-y-1">
+                          <p>
+                            {isAr ? (
+                              <>حول مبلغ <strong>{currentPrice} {currentCurrencySymbol}</strong> لعنوان إنستاباي التالي:</>
+                            ) : (
+                              <>Transfer <strong>{currentPrice} {currentCurrencySymbol}</strong> to InstaPay address:</>
+                            )}
+                          </p>
+                          <p className="rounded-lg bg-black/40 px-2.5 py-1 font-mono text-[11px] font-bold text-white selection:bg-accent text-center">
+                            bokbok@instapay
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-white/70 mb-2">
+                            {isAr ? 'رفع إيصال التحويل:' : 'Upload Transfer Receipt:'}
+                          </label>
+                          {receiptUrl ? (
+                            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={receiptUrl}
+                                  alt="Receipt"
+                                  className="size-10 rounded-lg object-cover border border-emerald-400/40 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-[11px] font-bold text-emerald-300 truncate">
+                                    {isAr ? '✓ تم إرفاق الإيصال' : '✓ Receipt attached'}
+                                  </p>
+                                  <p className="text-[9px] text-emerald-400/70 truncate">
+                                    {isAr ? 'تم التحقق والرفع بنجاح' : 'Compressed & verified'}
+                                  </p>
+                                </div>
+                              </div>
+                              <CloudinaryUploadWidget
+                                folder="bokbok/receipts"
+                                fallbackType="receipt"
+                                onUploadStart={() => setUploadingReceipt(true)}
+                                onSuccess={(result) => {
+                                  setReceiptUrl(result.url)
+                                  setUploadingReceipt(false)
+                                }}
+                                onError={() => setUploadingReceipt(false)}
+                              >
+                                <button
+                                  type="button"
+                                  className="text-[10px] font-bold text-emerald-300 hover:text-white underline shrink-0 px-1.5 py-0.5"
+                                >
+                                  {isAr ? 'استبدال' : 'Replace'}
+                                </button>
+                              </CloudinaryUploadWidget>
+                            </div>
+                          ) : uploadingReceipt ? (
+                            <div className="rounded-xl border border-dashed border-accent/60 bg-accent/10 p-3 text-center">
+                              <div className="flex items-center justify-center gap-2">
+                                <div className="size-3.5 rounded-full border-2 border-accent border-t-transparent animate-spin" />
+                                <p className="text-[11px] font-bold text-accent">
+                                  {isAr ? 'جاري رفع إيصال الدفع...' : 'Uploading transfer receipt...'}
+                                </p>
+                              </div>
+                            </div>
+                          ) : (
+                            <CloudinaryUploadWidget
+                              folder="bokbok/receipts"
+                              fallbackType="receipt"
+                              onUploadStart={() => setUploadingReceipt(true)}
+                              onSuccess={(result) => {
+                                setReceiptUrl(result.url)
+                                setUploadingReceipt(false)
+                              }}
+                              onError={() => setUploadingReceipt(false)}
+                              className="w-full"
+                            >
+                              <div className="group cursor-pointer rounded-xl border border-dashed border-white/25 bg-white/5 p-3 text-center transition hover:border-accent hover:bg-white/10">
+                                <p className="text-xs font-bold text-white group-hover:text-accent">
+                                  {isAr ? '+ رفع إيصال الدفع' : '+ Upload Receipt'}
+                                </p>
+                                <p className="mt-0.5 text-[10px] text-white/50">
+                                  {isAr ? 'رفع فوري مع ضغط وتأمين الملف' : 'Instant Cloudinary upload with compression'}
+                                </p>
+                              </div>
+                            </CloudinaryUploadWidget>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Submit Button */}
                   <button
                     type="button"
-                    disabled={!selectedTime || bookingLoading || uploadingReceipt || !receiptUrl}
+                    disabled={
+                      !selectedDate ||
+                      !selectedTime ||
+                      !clientName.trim() ||
+                      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail.trim()) ||
+                      bookingLoading ||
+                      uploadingReceipt ||
+                      (paymentMethod === 'instapay' && !receiptUrl)
+                    }
                     onClick={handleBooking}
                     className="mt-5 flex w-full items-center justify-center rounded-full bg-accent hover:bg-accent-hover px-5 py-3.5 text-sm font-bold text-primary shadow-xs transition disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {bookingLoading
-                      ? (isAr ? 'جاري إرسال الموعد...' : 'Submitting appointment...')
+                      ? (paymentMethod === 'kashier'
+                        ? (isAr ? 'جاري الانتقال لبوابة الدفع...' : 'Redirecting to payment...')
+                        : (isAr ? 'جاري إرسال الموعد...' : 'Submitting appointment...'))
                       : uploadingReceipt
                         ? (isAr ? 'جاري رفع إيصال الدفع...' : 'Uploading Receipt...')
                         : !selectedTime
                           ? (isAr ? 'اختر التاريخ والتوقيت' : 'Choose a date & time')
-                          : !receiptUrl
-                            ? (isAr ? 'يرجى إرفاق إيصال التحويل أولاً' : 'Upload Receipt to Book')
-                            : (isAr ? 'حجز وتأكيد التحويل' : 'Book & Submit Receipt')}
+                          : paymentMethod === 'kashier'
+                            ? (isAr ? 'الانتقال للدفع وتأكيد الحجز' : 'Proceed to Payment')
+                            : !receiptUrl
+                              ? (isAr ? 'يرجى إرفاق إيصال التحويل أولاً' : 'Upload Receipt to Book')
+                              : (isAr ? 'حجز وتأكيد التحويل' : 'Book & Submit Receipt')}
                   </button>
                 </>
               )}
@@ -1141,10 +1297,10 @@ export function ExpertProfileView({ slug }: { slug: string }) {
                   const initial = reviewerName.trim().charAt(0).toUpperCase() || 'C'
                   const dateStr = rev.createdAt
                     ? new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-US', {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                      }).format(new Date(rev.createdAt))
+                      year: 'numeric',
+                      month: 'short',
+                      day: 'numeric',
+                    }).format(new Date(rev.createdAt))
                     : ''
                   const srvTitle = isAr
                     ? rev.serviceTitle?.ar || rev.serviceTitle?.en
