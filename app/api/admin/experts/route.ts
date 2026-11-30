@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server'
 import { ObjectId } from 'mongodb'
-import { getExpertsCollection, toObjectId } from '@/lib/db'
+import {
+  getExpertsCollection,
+  getServicesCollection,
+  getUsersCollection,
+  toObjectId,
+} from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
+import { buildArchivedExpertSlug } from '@/lib/experts/visibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,6 +92,123 @@ export async function PATCH(request: Request) {
       updateDoc.rejectionReason = rejectionReason || 'Profile does not meet directory quality standards.'
     } else if (action === 'suspend') {
       updateDoc.status = 'suspended'
+      updateDoc.featuredHome = false
+      updateDoc.featuredHomeAt = null
+    } else if (action === 'soft_delete') {
+      const existing = await expertsCol.findOne({ _id: expertObjId })
+      if (!existing) {
+        return NextResponse.json({ success: false, error: 'Expert not found' }, { status: 404 })
+      }
+      const now = new Date()
+      const archivedSlug = buildArchivedExpertSlug(existing.slug || expertObjId.toString(), now.getTime())
+      updateDoc.status = 'deleted'
+      updateDoc.isDeleted = true
+      updateDoc.deletedAt = now
+      updateDoc.deletedBy = new ObjectId(auth.session.userId)
+      updateDoc.featuredHome = false
+      updateDoc.featuredHomeAt = null
+      updateDoc.hasPendingInfoUpdate = false
+      updateDoc.pendingInfoUpdate = null
+      updateDoc.originalSlug = existing.originalSlug || existing.slug
+      updateDoc.slug = archivedSlug
+
+      await expertsCol.updateOne({ _id: expertObjId }, { $set: updateDoc })
+
+      // Soft-delete & deactivate all services belonging to this expert while keeping DB records intact
+      const [servicesCol, usersCol] = await Promise.all([
+        getServicesCollection(),
+        getUsersCollection(),
+      ])
+      await Promise.all([
+        servicesCol.updateMany(
+          { expertId: expertObjId },
+          {
+            $set: {
+              isActive: false,
+              isDeleted: true,
+              deletedAt: now,
+              updatedAt: now,
+            },
+          }
+        ),
+        usersCol.updateMany(
+          { expertId: expertObjId, role: 'expert' },
+          {
+            $set: {
+              isDeleted: true,
+              deletedAt: now,
+              status: 'disabled',
+              updatedAt: now,
+            },
+          }
+        ),
+      ])
+
+      return NextResponse.json({
+        success: true,
+        message: 'Expert soft-deleted and all associated services archived safely.',
+      })
+    } else if (action === 'restore') {
+      const existing = await expertsCol.findOne({ _id: expertObjId })
+      if (!existing) {
+        return NextResponse.json({ success: false, error: 'Expert not found' }, { status: 404 })
+      }
+      const now = new Date()
+      let restoredSlug = existing.slug
+      if (existing.originalSlug && existing.originalSlug !== existing.slug) {
+        const collision = await expertsCol.findOne({
+          slug: existing.originalSlug,
+          _id: { $ne: expertObjId },
+        })
+        if (!collision) {
+          restoredSlug = existing.originalSlug
+        }
+      }
+
+      updateDoc.status = 'suspended' // Restore into suspended state so admin can review before re-approving
+      updateDoc.isDeleted = false
+      updateDoc.deletedAt = null
+      updateDoc.deletedBy = null
+      updateDoc.slug = restoredSlug
+
+      await expertsCol.updateOne({ _id: expertObjId }, { $set: updateDoc })
+
+      const [servicesCol, usersCol] = await Promise.all([
+        getServicesCollection(),
+        getUsersCollection(),
+      ])
+      await Promise.all([
+        servicesCol.updateMany(
+          { expertId: expertObjId, isDeleted: true },
+          {
+            $set: {
+              isDeleted: false,
+              updatedAt: now,
+            },
+            $unset: {
+              deletedAt: '',
+            },
+          }
+        ),
+        usersCol.updateMany(
+          { expertId: expertObjId, role: 'expert' },
+          {
+            $set: {
+              isDeleted: false,
+              status: 'active',
+              updatedAt: now,
+            },
+            $unset: {
+              deletedAt: '',
+            },
+          }
+        ),
+      ])
+
+      return NextResponse.json({
+        success: true,
+        message: 'Expert restored to suspended state. Click Unsuspend/Approve when ready to make public.',
+      })
     } else if (action === 'approve_info_update') {
       const existing = await expertsCol.findOne({ _id: expertObjId })
       if (existing?.pendingInfoUpdate && typeof existing.pendingInfoUpdate === 'object') {

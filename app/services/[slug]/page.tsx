@@ -10,6 +10,7 @@ import {
   isServiceAvailableInMarket,
   getServiceMarkets,
 } from '@/lib/geo/markets'
+import { isExpertPubliclyActive } from '@/lib/experts/visibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,7 +31,11 @@ async function fetchPublicServiceAndExpert(slug: string): Promise<{
     orConditions.push({ _id: new ObjectId(slug) })
   }
 
-  const service = await servicesCol.findOne({ $or: orConditions, isActive: true })
+  const service = await servicesCol.findOne({
+    $or: orConditions,
+    isActive: true,
+    isDeleted: { $ne: true },
+  })
   if (
     !service ||
     service.approvalStatus !== 'approved' ||
@@ -55,6 +60,10 @@ async function fetchPublicServiceAndExpert(slug: string): Promise<{
       .project({ clientEmail: 0, platformFeedback: 0 })
       .toArray(),
   ])
+
+  if (!isExpertPubliclyActive(expert)) {
+    return { service: null, expert: null, reviews: [] }
+  }
 
   return { service, expert, reviews }
 }

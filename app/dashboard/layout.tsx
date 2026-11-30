@@ -33,6 +33,10 @@ export default async function ExpertDashboardLayout({
     }
   }
 
+  if (session.role === 'expert' && (expertDoc?.isDeleted || expertDoc?.status === 'deleted')) {
+    redirect('/login?error=account_deleted')
+  }
+
   return (
     <DashboardShell
       user={{

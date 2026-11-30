@@ -129,9 +129,17 @@ export interface UserDoc {
   createdAt: Date
   updatedAt: Date
   lastLoginAt?: Date
+  isDeleted?: boolean
+  deletedAt?: Date
 }
 
-export type ExpertStatus = 'draft' | 'pending_review' | 'approved' | 'rejected' | 'suspended'
+export type ExpertStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'approved'
+  | 'rejected'
+  | 'suspended'
+  | 'deleted'
 
 export interface SelectedCategory {
   categorySlug: string
@@ -199,6 +207,10 @@ export interface ExpertDoc {
   googleMeetSyncedAt?: Date
   defaultGoogleMeetLink?: string
   rescheduleDeadlineHours?: number
+  isDeleted?: boolean
+  deletedAt?: Date
+  deletedBy?: ObjectId
+  originalSlug?: string
 }
 
 export type ExpertItem = Omit<ExpertDoc, '_id'> & { _id: string; id: string }
@@ -324,6 +336,8 @@ export interface ServiceDoc {
   adminReviewNote?: string
   rating?: number
   reviewsCount?: number
+  isDeleted?: boolean
+  deletedAt?: Date
   createdAt: Date
   updatedAt: Date
 }

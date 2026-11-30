@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next'
 import { getExpertsCollection, getServicesCollection } from '@/lib/db'
 import { ALLOWED_CATEGORY_SLUGS } from '@/lib/data/categories'
+import { PUBLIC_ACTIVE_EXPERT_FILTER } from '@/lib/experts/visibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,11 +57,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let expertRoutes: MetadataRoute.Sitemap = []
   let serviceRoutes: MetadataRoute.Sitemap = []
 
+  let approvedExpertIds = new Set<string>()
+
   try {
     const expertsCol = await getExpertsCollection()
     const approvedExperts = await expertsCol
-      .find({ status: 'approved' }, { projection: { slug: 1, updatedAt: 1 } })
+      .find(PUBLIC_ACTIVE_EXPERT_FILTER, { projection: { slug: 1, updatedAt: 1 } })
       .toArray()
+
+    approvedExpertIds = new Set(approvedExperts.map((e) => e._id.toString()))
 
     expertRoutes = approvedExperts
       .filter((e) => Boolean(e.slug))
@@ -81,14 +86,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         {
           approvalStatus: 'approved',
           isActive: true,
+          isDeleted: { $ne: true },
           categorySlug: { $in: Array.from(ALLOWED_CATEGORY_SLUGS) },
         },
-        { projection: { slug: 1, updatedAt: 1 } }
+        { projection: { slug: 1, expertId: 1, updatedAt: 1 } }
       )
       .toArray()
 
     serviceRoutes = approvedServices
-      .filter((s) => Boolean(s.slug))
+      .filter((s) => Boolean(s.slug) && s.expertId && approvedExpertIds.has(s.expertId.toString()))
       .map((s) => ({
         url: `${baseUrl}/services/${s.slug}`,
         lastModified: s.updatedAt ? new Date(s.updatedAt) : now,

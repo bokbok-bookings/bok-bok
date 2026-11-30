@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getExpertsCollection, toObjectId } from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
+import { isExpertDeleted, PUBLIC_ACTIVE_EXPERT_FILTER } from '@/lib/experts/visibility'
 import { isAllowedMvpCategory, isRemovedCategory } from '@/lib/data/categories'
 
 export const dynamic = 'force-dynamic'
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
       }
 
       const expert = await expertsCol.findOne(query)
-      if (!expert) {
+      if (!expert || isExpertDeleted(expert)) {
         return NextResponse.json({ success: false, error: 'Expert not found' }, { status: 404 })
       }
 
@@ -76,7 +77,13 @@ export async function GET(request: Request) {
         const isAdmin = session && session.role === 'admin'
         if (!isOwner && !isAdmin) {
           return NextResponse.json(
-            { success: false, error: 'Expert profile is currently under review' },
+            {
+              success: false,
+              error:
+                expert.status === 'suspended'
+                  ? 'Expert profile is currently suspended'
+                  : 'Expert profile is currently under review',
+            },
             { status: 403 }
           )
         }
@@ -88,12 +95,9 @@ export async function GET(request: Request) {
       })
     }
 
-    // 2. Fetch list of approved experts
+    // 2. Fetch list of approved experts (excluding suspended, rejected, pending, and soft-deleted)
     const filter: any = {
-      $or: [
-        { status: 'approved' },
-        { status: { $exists: false } }, // Legacy seeded
-      ],
+      ...PUBLIC_ACTIVE_EXPERT_FILTER,
     }
 
     if (category && category !== 'All' && category !== 'All experts') {

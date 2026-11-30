@@ -6,6 +6,7 @@ import {
   getReviewsCollection,
 } from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
+import { isExpertDeleted } from '@/lib/experts/visibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,7 +26,7 @@ export async function GET(request: Request, { params }: RouteProps) {
     const expertsCol = await getExpertsCollection()
     const expert = await expertsCol.findOne({ slug })
 
-    if (!expert) {
+    if (!expert || isExpertDeleted(expert)) {
       return NextResponse.json({ success: false, error: 'Expert not found' }, { status: 404 })
     }
 
@@ -36,7 +37,13 @@ export async function GET(request: Request, { params }: RouteProps) {
       const isAdmin = session && session.role === 'admin'
       if (!isOwner && !isAdmin) {
         return NextResponse.json(
-          { success: false, error: 'Expert profile is currently under review' },
+          {
+            success: false,
+            error:
+              expert.status === 'suspended'
+                ? 'Expert profile is currently suspended'
+                : 'Expert profile is currently under review',
+          },
           { status: 403 }
         )
       }

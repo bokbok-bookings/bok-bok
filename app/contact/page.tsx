@@ -4,6 +4,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import {
   Mail,
+  Phone,
   Send,
   CheckCircle,
   AlertCircle,
@@ -36,6 +37,8 @@ function InstagramIcon({ size = 22, className = '' }: { size?: number; className
 
 const INSTAGRAM_URL = 'https://www.instagram.com/bokbok.bookings/'
 const CONTACT_EMAIL = 'bokbok.bookings@gmail.com'
+const CONTACT_PHONE = '01558894495'
+const CONTACT_PHONE_TEL = '+201558894495'
 
 type TopicKey = 'recommendation' | 'opinion' | 'expert_suggestion' | 'support' | 'other'
 
@@ -148,6 +151,35 @@ export default function ContactPage() {
                   {isAr
                     ? 'تابع أحدث الندوات وورش العمل ونصائح الخبراء وتواصل معنا عبر الرسائل.'
                     : 'Stay updated with upcoming workshops, webinars, expert insights, and direct updates.'}
+                </p>
+              </div>
+            </a>
+
+            {/* Phone Card */}
+            <a
+              href={`tel:${CONTACT_PHONE_TEL}`}
+              className="group block rounded-3xl border border-border bg-surface p-6 shadow-xs hover:border-accent transition-all space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex size-11 items-center justify-center rounded-2xl bg-secondary text-primary border border-border">
+                  <Phone size={20} />
+                </div>
+                <ArrowUpRight
+                  size={18}
+                  className="text-muted-foreground group-hover:text-primary transition"
+                />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  {isAr ? 'اتصل بنا مباشرة' : 'Call Us Directly'}
+                </p>
+                <p className="text-base font-bold text-primary mt-0.5" dir="ltr">
+                  {CONTACT_PHONE}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  {isAr
+                    ? 'تواصل معنا هاتفياً للاستفسارات السريعة أو المساعدة في الحجوزات.'
+                    : 'Reach out to our team by phone for quick inquiries or booking assistance.'}
                 </p>
               </div>
             </a>

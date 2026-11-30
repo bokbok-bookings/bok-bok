@@ -14,6 +14,10 @@ import {
   getServicePriceForMarket,
   getServiceMarkets,
 } from '@/lib/geo/markets'
+import {
+  isExpertPubliclyActive,
+  PUBLIC_ACTIVE_EXPERT_FILTER,
+} from '@/lib/experts/visibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,16 +73,24 @@ export async function GET(request: Request) {
       } catch {
         return NextResponse.json({ success: false, error: 'Invalid expertId' }, { status: 400 })
       }
+      const expert = await expertsCol.findOne({ _id: expertObjId })
+      if (!isExpertPubliclyActive(expert)) {
+        return NextResponse.json({ success: true, data: [], meta: { totalCount: 0 } })
+      }
     } else if (slugParam) {
       const expert = await expertsCol.findOne({ slug: slugParam })
       if (!expert) {
         return NextResponse.json({ success: false, error: 'Expert not found' }, { status: 404 })
+      }
+      if (!isExpertPubliclyActive(expert)) {
+        return NextResponse.json({ success: true, data: [], meta: { totalCount: 0 } })
       }
       expertObjId = expert._id
     }
 
     const andConditions: any[] = [
       { isActive: true },
+      { isDeleted: { $ne: true } },
       { approvalStatus: 'approved' },
       { serviceKind: { $ne: 'GENERAL_SERVICE' } },
       { categorySlug: { $in: Array.from(ALLOWED_CATEGORY_SLUGS) } },
@@ -171,8 +183,11 @@ export async function GET(request: Request) {
     const reviewsCol = await getReviewsCollection()
     const [expertDocs, reviewStats] = await Promise.all([
       expertsCol
-        .find({ _id: { $in: expertIds.map((id) => toObjectId(id)) } })
-        .project({ name: 1, slug: 1, image: 1, avatarUrl: 1, role: 1 })
+        .find({
+          _id: { $in: expertIds.map((id) => toObjectId(id)) },
+          ...PUBLIC_ACTIVE_EXPERT_FILTER,
+        })
+        .project({ name: 1, slug: 1, image: 1, avatarUrl: 1, role: 1, status: 1, isDeleted: 1 })
         .toArray(),
       serviceObjIds.length > 0
         ? reviewsCol
@@ -190,6 +205,7 @@ export async function GET(request: Request) {
         : Promise.resolve([]),
     ])
     const expertMap = new Map(expertDocs.map((e) => [e._id.toString(), e]))
+    const activeServices = services.filter((s) => expertMap.has(s.expertId.toString()))
     const reviewStatsMap = new Map(
       reviewStats.map((r: any) => [
         r._id.toString(),
@@ -200,7 +216,7 @@ export async function GET(request: Request) {
       ])
     )
 
-    const formatted = services.map((s) => {
+    const formatted = activeServices.map((s) => {
       const exp = expertMap.get(s.expertId.toString())
       const revStat = reviewStatsMap.get(s._id.toString())
       const rating = revStat ? revStat.rating : Number(s.rating || 0)

@@ -60,6 +60,9 @@ export interface ExpertAdminItem {
   subcategorySlug?: string
   price: string
   rejectionReason?: string
+  isDeleted?: boolean
+  deletedAt?: string
+  originalSlug?: string
   createdAt?: string
 }
 

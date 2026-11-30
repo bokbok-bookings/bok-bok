@@ -13,7 +13,7 @@ export default function ExpertsPage() {
   const { isAr, t, localeHref } = useLanguage()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('ALL')
-  const [dbExperts, setDbExperts] = useState<any[]>([])
+  const [dbExperts, setDbExperts] = useState<any[] | null>(null)
   const [categories, setCategories] = useState<any[]>(CATEGORIES)
   const [loading, setLoading] = useState(true)
 
@@ -21,7 +21,7 @@ export default function ExpertsPage() {
     fetch('/api/experts')
       .then((res) => res.json())
       .then((json) => {
-        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json.success && Array.isArray(json.data)) {
           setDbExperts(json.data)
         }
       })
@@ -57,7 +57,7 @@ export default function ExpertsPage() {
   }, [categories, isAr])
 
   const allExperts = useMemo(() => {
-    if (dbExperts.length > 0) {
+    if (dbExperts !== null) {
       return dbExperts
     }
     return EXPERTS

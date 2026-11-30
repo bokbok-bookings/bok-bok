@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { getExpertsCollection, toObjectId } from '@/lib/db'
 import { getExpertBySlug } from '@/lib/data/experts'
 import { ExpertProfileView } from '@/components/expert/expert-profile-view'
+import { isExpertPubliclyActive } from '@/lib/experts/visibility'
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -12,11 +13,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://bokbok.io'
 
   let expert: any = null
+  let foundInDb = false
   try {
     const expertsCol = await getExpertsCollection()
     expert = await expertsCol.findOne({ slug })
+    if (expert) foundInDb = true
   } catch (err) {
     console.error('Failed to fetch expert for metadata:', err)
+  }
+
+  if (foundInDb && !isExpertPubliclyActive(expert)) {
+    return {
+      title: 'Expert Unavailable | Bok Bok',
+      robots: { index: false, follow: false },
+    }
   }
 
   if (!expert) {
@@ -77,14 +87,18 @@ export default async function ExpertPage({ params }: PageProps) {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://bokbok.io'
 
   let expert: any = null
+  let foundInDb = false
   try {
     const expertsCol = await getExpertsCollection()
     expert = await expertsCol.findOne({ slug })
+    if (expert) foundInDb = true
   } catch (err) {
     console.error('Failed to load expert for schema:', err)
   }
 
-  if (!expert) {
+  if (foundInDb && !isExpertPubliclyActive(expert)) {
+    expert = null
+  } else if (!expert) {
     expert = getExpertBySlug(slug)
   }
 

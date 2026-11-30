@@ -68,6 +68,7 @@ export function SiteHeader() {
     { label: t.header.explore, href: '/explore' },
     { label: t.header.experts, href: '/experts' },
     { label: t.header.howItWorks, href: '/how-it-works' },
+    { label: isAr ? 'تواصل معنا' : 'Contact', href: '/contact' },
   ]
 
   const isActive = (href: string) => {

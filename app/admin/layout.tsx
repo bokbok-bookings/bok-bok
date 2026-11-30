@@ -53,10 +53,11 @@ export default async function AdminLayout({
         status: { $in: ['awaiting_verification', 'pending', 'awaiting_payment'] },
       }),
       expertsCol.countDocuments({
+        isDeleted: { $ne: true },
         $or: [{ status: 'pending_review' }, { hasPendingInfoUpdate: true }],
       }),
-      servicesCol.countDocuments({ approvalStatus: 'pending' }),
-      expertsCol.countDocuments({}),
+      servicesCol.countDocuments({ approvalStatus: 'pending', isDeleted: { $ne: true } }),
+      expertsCol.countDocuments({ isDeleted: { $ne: true } }),
       usersCol.countDocuments({}),
     ])
 

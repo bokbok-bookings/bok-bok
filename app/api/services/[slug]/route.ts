@@ -9,6 +9,7 @@ import {
   getServicePriceForMarket,
   getServiceMarkets,
 } from '@/lib/geo/markets'
+import { isExpertPubliclyActive } from '@/lib/experts/visibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,6 +43,7 @@ export async function GET(request: Request, { params }: RouteProps) {
 
     if (
       !serviceDoc ||
+      serviceDoc.isDeleted ||
       serviceDoc.approvalStatus !== 'approved' ||
       serviceDoc.serviceKind === 'GENERAL_SERVICE' ||
       !isAllowedMvpCategory(serviceDoc.categorySlug) ||
@@ -64,6 +66,13 @@ export async function GET(request: Request, { params }: RouteProps) {
         .project({ clientEmail: 0, platformFeedback: 0 })
         .toArray(),
     ])
+
+    if (!isExpertPubliclyActive(expert)) {
+      return NextResponse.json(
+        { success: false, error: 'Offer not found or expert is currently unavailable' },
+        { status: 404 }
+      )
+    }
 
     const computedReviewsCount =
       serviceReviews.length > 0 ? serviceReviews.length : Number(serviceDoc.reviewsCount || 0)

@@ -150,11 +150,17 @@ export function ExpertProfileView({ slug }: { slug: string }) {
     setNotFound(false)
 
     fetch(`/api/experts/${slug}`)
-      .then((res) => res.json())
-      .then((json) => {
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({ success: false }))
+        return { status: res.status, json }
+      })
+      .then(({ status, json }) => {
         if (!ignore) {
           if (json.success && json.data) {
             setProfile(json.data)
+          } else if (status === 403 || status === 404) {
+            // Explicitly blocked (suspended / pending / deleted) or not found in DB — do NOT fall back to static seed
+            setNotFound(true)
           } else {
             const staticMatch = getExpertBySlug(slug)
             if (staticMatch && staticMatch.slug === slug) {
@@ -509,6 +515,18 @@ export function ExpertProfileView({ slug }: { slug: string }) {
           >
             {isAr ? '← العودة لدليل الخبراء' : '← Back to directory'}
           </Link>
+
+          {profile.status && profile.status !== 'approved' && (
+            <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+              {profile.status === 'suspended'
+                ? isAr
+                  ? 'هذا الحساب موقوف حالياً ومخفي تماماً عن الزوار ومحركات البحث وخدمات السوق. تظهر لك هذه الصفحة لأنك مسجل كمسؤول أو صاحب الحساب.'
+                  : 'This expert is currently SUSPENDED and completely hidden from public visitors, search, and service catalogs. You are seeing a private preview because you are logged in as an admin or the profile owner.'
+                : isAr
+                  ? `حالة الملف الشخصي الحالية: ${profile.status} (مخفي عن الزوار).`
+                  : `Profile status is "${profile.status}" (hidden from public visitors).`}
+            </div>
+          )}
 
           <section className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_400px] w-full min-w-0">
             {/* Left Column: Expert Details & Services */}

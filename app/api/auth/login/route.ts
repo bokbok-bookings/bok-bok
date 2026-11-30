@@ -35,6 +35,17 @@ export async function POST(request: Request) {
       )
     }
 
+    if (user.isDeleted) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'This account has been deactivated. Please contact platform support.',
+          errorAr: 'تم إلغاء تنشيط هذا الحساب. يرجى التواصل مع الدعم الفني.',
+        },
+        { status: 403 }
+      )
+    }
+
     // Check if account was registered via Google without a password
     if (!user.passwordHash || user.passwordHash.trim() === '') {
       return NextResponse.json(

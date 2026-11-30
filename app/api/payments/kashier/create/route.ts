@@ -15,6 +15,7 @@ import {
   getPaymentProcessesCollection,
 } from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
+import { isExpertPubliclyActive } from '@/lib/experts/visibility'
 import { isAllowedMvpCategory, isAllowedMvpSubcategory } from '@/lib/data/categories'
 import { computeSessionBounds } from '@/lib/email/scheduler'
 import { createBookingRefundPolicySnapshot } from '@/lib/services/refund-policies'
@@ -81,10 +82,13 @@ export async function POST(request: Request) {
     const expertsCol = await getExpertsCollection()
     const expertDoc = await expertsCol.findOne({ _id: expertObjId })
 
-    if (!expertDoc) {
+    if (!expertDoc || !isExpertPubliclyActive(expertDoc)) {
       return NextResponse.json(
-        { success: false, error: 'Expert not found' },
-        { status: 404 },
+        {
+          success: false,
+          error: 'This expert is currently unavailable and cannot accept new bookings.',
+        },
+        { status: 403 },
       )
     }
 

@@ -4,7 +4,7 @@ import React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { BrandLogo } from '@/components/brand/logo'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck, Phone } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { LanguageSwitcher } from './language-switcher'
 
@@ -156,6 +156,15 @@ export function SiteFooter() {
               </li>
               <li>
                 <a
+                  href="tel:+201558894495"
+                  className="inline-flex items-center gap-1.5 hover:text-primary transition-colors font-medium text-foreground/90"
+                >
+                  <Phone size={13} />
+                  <span dir="ltr">01558894495</span>
+                </a>
+              </li>
+              <li>
+                <a
                   href="https://www.instagram.com/bokbok.bookings/"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -165,7 +174,7 @@ export function SiteFooter() {
                   <span>{isAr ? 'إنستجرام (@bokbok.bookings)' : 'Instagram (@bokbok.bookings)'}</span>
                 </a>
               </li>
-              <li>
+              {/* <li>
                 <Link href={localeHref('/terms')} className="hover:text-primary transition-colors">
                   {isAr ? 'الشروط والأحكام' : 'Terms & Conditions'}
                 </Link>
@@ -199,7 +208,7 @@ export function SiteFooter() {
                 <span className="text-muted-foreground/80 cursor-default">
                   {t.footer.approvedTaxonomy}
                 </span>
-              </li>
+              </li> */}
             </ul>
           </div>
         </div>

@@ -9,6 +9,7 @@ import {
   getCanonicalExpertObjectId,
 } from '@/lib/availability-server'
 import { toObjectId, getServicesCollection, getExpertsCollection, getBookingsCollection } from '@/lib/db'
+import { isExpertPubliclyActive } from '@/lib/experts/visibility'
 import { getSession } from '@/lib/auth/session'
 import { isAllowedMvpCategory, isAllowedMvpSubcategory } from '@/lib/data/categories'
 import { computeSessionBounds, getAppBaseUrl, resolveExpertContact } from '@/lib/email/scheduler'
@@ -132,6 +133,16 @@ export async function POST(request: Request) {
     const servicesCol = await getServicesCollection()
     const expertsCol = await getExpertsCollection()
     const expertDoc = await expertsCol.findOne({ _id: expertObjId })
+
+    if (!isExpertPubliclyActive(expertDoc)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'This expert is currently unavailable and cannot accept new bookings.',
+        },
+        { status: 403 },
+      )
+    }
 
     let verifiedDuration = 45
     let verifiedBreak = 0
