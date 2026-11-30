@@ -66,6 +66,10 @@ interface ServiceItem {
     baseCurrency: string
     prices: Record<string, number>
   }
+  commissionRates?: {
+    expertReferralPercent: number
+    platformPercent: number
+  }
   isActive?: boolean
   approvalStatus?: 'pending' | 'approved' | 'rejected'
   rejectionReason?: string
@@ -101,6 +105,61 @@ export default function AdminServicesPage() {
   const [editServiceActive, setEditServiceActive] = useState(true)
   const [savingService, setSavingService] = useState(false)
   const [editServiceFeedback, setEditServiceFeedback] = useState('')
+
+  // Per-service inline commission rate drafts
+  const [commissionDrafts, setCommissionDrafts] = useState<
+    Record<string, { expertReferralPercent: string; platformPercent: string }>
+  >({})
+  const [savingCommissionId, setSavingCommissionId] = useState<string | null>(null)
+  const [savedCommissionId, setSavedCommissionId] = useState<string | null>(null)
+
+  const getCommissionDraft = (srv: ServiceItem) => {
+    const existing = commissionDrafts[srv._id]
+    if (existing) return existing
+    return {
+      expertReferralPercent: String(srv.commissionRates?.expertReferralPercent ?? 0),
+      platformPercent: String(srv.commissionRates?.platformPercent ?? 10),
+    }
+  }
+
+  const handleSaveCommission = async (srv: ServiceItem) => {
+    const draft = getCommissionDraft(srv)
+    const refPct = Number(draft.expertReferralPercent)
+    const mktPct = Number(draft.platformPercent)
+    if (!Number.isFinite(refPct) || refPct < 0 || refPct > 100 || !Number.isFinite(mktPct) || mktPct < 0 || mktPct > 100) {
+      alert('Both percentages must be valid numbers between 0 and 100.')
+      return
+    }
+    setSavingCommissionId(srv._id)
+    try {
+      const res = await fetch('/api/admin/services', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serviceId: srv._id,
+          action: 'update_commission',
+          expertReferralPercent: refPct,
+          platformPercent: mktPct,
+        }),
+      })
+      const json = await res.json()
+      if (json.success) {
+        setServices((prev) =>
+          prev.map((item) =>
+            item._id === srv._id ? { ...item, commissionRates: json.commissionRates } : item,
+          ),
+        )
+        setSavedCommissionId(srv._id)
+        setTimeout(() => setSavedCommissionId(null), 2500)
+      } else {
+        alert(json.error || 'Failed to update commission rates')
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Error updating commission rates')
+    } finally {
+      setSavingCommissionId(null)
+    }
+  }
 
   const loadServices = useCallback(async () => {
     setLoading(true)
@@ -569,6 +628,70 @@ export default function AdminServicesPage() {
                           <strong>Rejection reason:</strong> {srv.rejectionReason}
                         </p>
                       )}
+
+                      {/* Admin Per-Service Commission Controls (Editable Anytime) */}
+                      {(() => {
+                        const draft = getCommissionDraft(srv)
+                        const isSavingComm = savingCommissionId === srv._id
+                        const isSavedComm = savedCommissionId === srv._id
+                        return (
+                          <div className="mt-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 flex flex-wrap items-center gap-3">
+                            <span className="text-[11px] font-bold text-[#14243b]">
+                              Commission %:
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#637084]">
+                              <span>Expert Referral Link</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.5"
+                                value={draft.expertReferralPercent}
+                                onChange={(e) =>
+                                  setCommissionDrafts((prev) => ({
+                                    ...prev,
+                                    [srv._id]: {
+                                      ...draft,
+                                      expertReferralPercent: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className="w-16 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold text-[#14243b] outline-none focus:border-[#2855C5]"
+                              />
+                              <span>%</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#637084]">
+                              <span>Marketplace</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.5"
+                                value={draft.platformPercent}
+                                onChange={(e) =>
+                                  setCommissionDrafts((prev) => ({
+                                    ...prev,
+                                    [srv._id]: {
+                                      ...draft,
+                                      platformPercent: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className="w-16 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold text-[#14243b] outline-none focus:border-[#2855C5]"
+                              />
+                              <span>%</span>
+                            </label>
+                            <button
+                              type="button"
+                              disabled={isSavingComm}
+                              onClick={() => handleSaveCommission(srv)}
+                              className="rounded-full bg-[#14243b] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#2855C5] disabled:opacity-50 transition"
+                            >
+                              {isSavingComm ? 'Saving...' : isSavedComm ? 'Saved ✓' : 'Save %'}
+                            </button>
+                          </div>
+                        )
+                      })()}
 
                       <div className="pt-2 flex flex-wrap items-center gap-4">
                         <Link

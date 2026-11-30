@@ -50,7 +50,7 @@ export default async function AdminLayout({
       totalUsers,
     ] = await Promise.all([
       bookingsCol.countDocuments({
-        status: { $in: ['awaiting_verification', 'pending'] },
+        status: { $in: ['awaiting_verification', 'pending', 'awaiting_payment'] },
       }),
       expertsCol.countDocuments({
         $or: [{ status: 'pending_review' }, { hasPendingInfoUpdate: true }],

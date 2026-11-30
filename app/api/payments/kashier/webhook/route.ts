@@ -36,19 +36,33 @@ export async function POST(request: Request) {
       eventData.order ||
       eventData.merchantOrderId ||
       eventData.orderId ||
+      eventData.orderReference ||
       payload.order ||
-      payload.merchantOrderId
+      payload.merchantOrderId ||
+      payload.orderId
 
     const sessionId =
       eventData.sessionId ||
+      eventData._id ||
       eventData.id ||
       payload.sessionId ||
+      payload._id ||
       payload.id
 
     const transactionId =
       eventData.transactionId ||
       eventData.kashierTxId ||
+      eventData.kashierOrderId ||
       payload.transactionId
+
+    const rawProcessedDate =
+      eventData.processedAt ||
+      eventData.paidAt ||
+      eventData.updatedAt ||
+      eventData.createdAt ||
+      payload.timestamp
+    const parsedProcessedAt = rawProcessedDate ? new Date(rawProcessedDate) : new Date()
+    const processedAt = !Number.isNaN(parsedProcessedAt.getTime()) ? parsedProcessedAt : new Date()
 
     if (!orderRef && !sessionId) {
       console.error('[Kashier Webhook] Missing order reference and sessionId')
@@ -79,7 +93,7 @@ export async function POST(request: Request) {
       !isExplicitExpiry &&
       !isExplicitCancel &&
       !isExplicitAbandon &&
-      isPaymentSuccessful(eventData)
+      (isPaymentSuccessful(eventData) || isPaymentSuccessful(payload))
 
     let queriedSession: any = null
     if (
@@ -122,8 +136,9 @@ export async function POST(request: Request) {
     if (success) {
       await confirmPaidBooking(booking.reference || booking._id!.toString(), {
         sessionId: sessionId || booking.kashierSessionId,
-        transactionId,
-        responseMessage: eventData.status || 'SUCCESS',
+        transactionId: transactionId || queriedSession?.transactionId,
+        responseMessage: eventData.paymentStatus || eventData.status || queriedSession?.status || 'SUCCESS',
+        processedAt,
       })
     } else {
       await failUnpaidBooking(

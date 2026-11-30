@@ -22,6 +22,11 @@ import {
 import { getBookingRoleLinks } from '@/lib/booking/access'
 import { ensureEventServiceMeetLink, configureMeetSpaceOpenAccess } from '@/lib/google-calendar'
 import { createBookingRefundPolicySnapshot } from '@/lib/services/refund-policies'
+import {
+  readAttributionMapFromCookieHeader,
+  resolveBookingAttribution,
+  createBookingCommissionSnapshot,
+} from '@/lib/services/commission'
 import { getServerGeo } from '@/lib/geo/server'
 import {
   isServiceAvailableInMarket,
@@ -276,6 +281,21 @@ export async function POST(request: Request) {
         const eventUrl = `${baseUrl}/services/${serviceDoc.slug || serviceDoc._id.toString()}`
         const title = verifiedServiceTitle?.en || verifiedServiceTitle?.ar || 'Event Session'
         const refundPolicySnapshot = createBookingRefundPolicySnapshot(serviceDoc?.refundPolicy)
+        const attributionMap = readAttributionMapFromCookieHeader(request.headers.get('cookie'))
+        const attribution = resolveBookingAttribution({
+          cookieMap: attributionMap,
+          expertSlug: expertDoc?.slug || expertSlug,
+          expertId: expertId,
+        })
+        const commissionSnapshot = createBookingCommissionSnapshot({
+          serviceRates: serviceDoc?.commissionRates,
+          acquisitionSource: attribution.acquisitionSource,
+          grossAmount: verifiedAmount,
+          currency: verifiedCurrency,
+          grossAmountEGP: verifiedCurrency === 'EGP' ? verifiedAmount : undefined,
+          referralCode: attribution.referralCode,
+          attributedAt: attribution.attributedAt,
+        })
 
         // 1. Coming Soon → Early-interest / Notify-Me list (no seat reserved, no payment)
         if (eventStatus === 'coming_soon') {
@@ -288,6 +308,8 @@ export async function POST(request: Request) {
             bookingType: serviceDoc.bookingType,
             registrationType: 'interest',
             refundPolicy: refundPolicySnapshot,
+            acquisitionSource: attribution.acquisitionSource,
+            commission: commissionSnapshot,
             date: eventDate,
             time: eventTime,
             ...(clientObjId ? { clientId: clientObjId } : {}),
@@ -372,6 +394,8 @@ export async function POST(request: Request) {
             bookingType: serviceDoc.bookingType,
             registrationType: 'waitlist',
             refundPolicy: refundPolicySnapshot,
+            acquisitionSource: attribution.acquisitionSource,
+            commission: commissionSnapshot,
             date: eventDate,
             time: eventTime,
             ...(clientObjId ? { clientId: clientObjId } : {}),
@@ -487,6 +511,8 @@ export async function POST(request: Request) {
           bookingType: serviceDoc.bookingType,
           registrationType: 'seat',
           refundPolicy: refundPolicySnapshot,
+          acquisitionSource: attribution.acquisitionSource,
+          commission: commissionSnapshot,
           date: eventDate,
           time: eventTime,
           ...(clientObjId ? { clientId: clientObjId } : {}),
@@ -711,6 +737,21 @@ export async function POST(request: Request) {
     const deliveryMode = serviceDoc?.deliveryMode || 'ONLINE'
     const rescheduleToken = crypto.randomBytes(24).toString('hex')
     const refundPolicySnapshot = createBookingRefundPolicySnapshot(serviceDoc?.refundPolicy)
+    const attributionMap = readAttributionMapFromCookieHeader(request.headers.get('cookie'))
+    const attribution = resolveBookingAttribution({
+      cookieMap: attributionMap,
+      expertSlug: expertDoc?.slug || expertSlug,
+      expertId: expertId,
+    })
+    const commissionSnapshot = createBookingCommissionSnapshot({
+      serviceRates: serviceDoc?.commissionRates,
+      acquisitionSource: attribution.acquisitionSource,
+      grossAmount: verifiedAmount,
+      currency: verifiedCurrency,
+      grossAmountEGP: verifiedCurrency === 'EGP' ? verifiedAmount : undefined,
+      referralCode: attribution.referralCode,
+      attributedAt: attribution.attributedAt,
+    })
 
     const booking = await createExpertBooking({
       reference,
@@ -719,6 +760,8 @@ export async function POST(request: Request) {
       serviceId: serviceDoc ? serviceDoc._id : undefined,
       serviceTitle: verifiedServiceTitle,
       refundPolicy: refundPolicySnapshot,
+      acquisitionSource: attribution.acquisitionSource,
+      commission: commissionSnapshot,
       date,
       time,
       ...(clientObjId ? { clientId: clientObjId } : {}),

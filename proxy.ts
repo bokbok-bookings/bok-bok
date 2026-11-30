@@ -1,5 +1,56 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import {
+  ATTRIBUTION_COOKIE_NAME,
+  ATTRIBUTION_COOKIE_MAX_AGE_SECONDS,
+  parseAttributionCookie,
+  serializeAttributionCookie,
+  recordAttributionTouch,
+  normalizeReferralKey,
+} from '@/lib/services/commission'
+
+function applyReferralAttributionCookie(
+  request: NextRequest,
+  response: NextResponse,
+  strippedPath: string,
+) {
+  const nowMs = Date.now()
+  const rawCookie = request.cookies.get(ATTRIBUTION_COOKIE_NAME)?.value
+  const currentMap = parseAttributionCookie(rawCookie, nowMs)
+
+  const refParam = normalizeReferralKey(request.nextUrl.searchParams.get('ref'))
+  if (refParam) {
+    const { map, changed } = recordAttributionTouch(currentMap, [refParam], 'e', nowMs)
+    if (changed) {
+      response.cookies.set(ATTRIBUTION_COOKIE_NAME, serializeAttributionCookie(map, nowMs), {
+        path: '/',
+        maxAge: ATTRIBUTION_COOKIE_MAX_AGE_SECONDS,
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+      })
+    }
+    return
+  }
+
+  // Organic visit to /experts/[slug] without ?ref= records platform first-touch if not yet attributed
+  const expertMatch = strippedPath.match(/^\/experts\/([^/?#]+)$/)
+  if (expertMatch?.[1]) {
+    const expertSlug = normalizeReferralKey(decodeURIComponent(expertMatch[1]))
+    if (expertSlug) {
+      const { map, changed } = recordAttributionTouch(currentMap, [expertSlug], 'p', nowMs)
+      if (changed) {
+        response.cookies.set(ATTRIBUTION_COOKIE_NAME, serializeAttributionCookie(map, nowMs), {
+          path: '/',
+          maxAge: ATTRIBUTION_COOKIE_MAX_AGE_SECONDS,
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production',
+        })
+      }
+    }
+  }
+}
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
@@ -47,6 +98,7 @@ export function proxy(request: NextRequest) {
     if (persistedCountryCookie !== detectedCountry) {
       response.cookies.set('bok_country', detectedCountry, { path: '/', maxAge: 31536000, sameSite: 'lax' })
     }
+    applyReferralAttributionCookie(request, response, strippedPath)
     return response
   }
 
@@ -55,7 +107,9 @@ export function proxy(request: NextRequest) {
   if (cookieLang === 'ar') {
     const targetUrl = request.nextUrl.clone()
     targetUrl.pathname = pathname === '/' ? '/ar' : `/ar${pathname}`
-    return NextResponse.redirect(targetUrl)
+    const redirectResponse = NextResponse.redirect(targetUrl)
+    applyReferralAttributionCookie(request, redirectResponse, pathname)
+    return redirectResponse
   }
 
   // 3. Default English path
@@ -73,6 +127,7 @@ export function proxy(request: NextRequest) {
     response.cookies.set('bok_country', detectedCountry, { path: '/', maxAge: 31536000, sameSite: 'lax' })
   }
 
+  applyReferralAttributionCookie(request, response, pathname)
   return response
 }
 

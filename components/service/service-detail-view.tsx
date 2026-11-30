@@ -25,6 +25,7 @@ import { formatDateLabel, formatSlotLabel } from '@/lib/data/availability'
 import { CloudinaryUploadWidget } from '@/components/ui/cloudinary-upload-widget'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { formatRefundPolicyDetails } from '@/lib/services/refund-policies'
+import { buildExpertReferralUrl } from '@/lib/services/commission'
 
 export function ServiceDetailView({
   slug: serviceSlug,
@@ -38,6 +39,18 @@ export function ServiceDetailView({
   const [service, setService] = useState<any>(initialService || null)
   const [loading, setLoading] = useState(!initialService)
   const [copied, setCopied] = useState(false)
+  const [viewerExpertId, setViewerExpertId] = useState<string | null>(null)
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.user?.expertId) {
+          setViewerExpertId(String(json.user.expertId))
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   // Fetch Kashier live exchange rate when currency is not EGP
   useEffect(() => {
@@ -179,6 +192,21 @@ export function ServiceDetailView({
   const isEvent = service?.bookingType === 'WORKSHOP' || service?.bookingType === 'WEBINAR'
   const expertId = service?.expertId
 
+  // Sync 30-day attribution cookie across expertSlug + expertId
+  useEffect(() => {
+    if (typeof window === 'undefined' || (!expertId && !service?.expert?.slug)) return
+    const refParam = new URLSearchParams(window.location.search).get('ref')
+    fetch('/api/attribution/touch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        expertSlug: service?.expert?.slug || '',
+        expertId: expertId || '',
+        ref: refParam || undefined,
+      }),
+    }).catch(() => {})
+  }, [expertId, service?.expert?.slug])
+
   // Load calendar days if it's an appointment service
   useEffect(() => {
     if (!expertId || isEvent) return
@@ -222,7 +250,14 @@ export function ServiceDetailView({
   const handleShare = () => {
     if (typeof window !== 'undefined') {
       const canonicalSlug = service?.slug || serviceSlug
-      const url = `${window.location.origin}/services/${canonicalSlug}`
+      const isOwningExpert = Boolean(viewerExpertId && expertId && viewerExpertId === String(expertId))
+      const url = isOwningExpert
+        ? buildExpertReferralUrl({
+            origin: window.location.origin,
+            path: `/services/${canonicalSlug}`,
+            expertSlugOrId: service?.expert?.slug || expertId,
+          })
+        : `${window.location.origin}/services/${canonicalSlug}`
       navigator.clipboard.writeText(url)
       setCopied(true)
       setTimeout(() => setCopied(false), 2505)

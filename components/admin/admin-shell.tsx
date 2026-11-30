@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { BrandLogo } from '@/components/brand/logo'
 import {
   LayoutDashboard,
+  TrendingUp,
   CalendarCheck,
   UserCheck,
   Briefcase,
@@ -65,6 +66,11 @@ export function AdminShell({ children, user, counts }: AdminShellProps) {
           ? counts.pendingBookings + counts.pendingExperts
           : undefined,
       badgeHighlight: true,
+    },
+    {
+      name: 'Sales & Net Profit',
+      href: '/admin/analytics',
+      icon: TrendingUp,
     },
     {
       name: 'Bookings & Receipts',

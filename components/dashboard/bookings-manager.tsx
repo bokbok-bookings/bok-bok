@@ -20,6 +20,18 @@ export interface BookingDocItem {
   durationMinutes: number
   amount?: number
   currency?: string
+  acquisitionSource?: 'expert_referral' | 'platform'
+  commission?: {
+    acquisitionSource: 'expert_referral' | 'platform'
+    appliedPercent: number
+    grossAmount: number
+    platformFeeAmount: number
+    expertNetAmount: number
+    currency: string
+    grossAmountEGP: number
+    platformFeeAmountEGP: number
+    expertNetAmountEGP: number
+  }
   status: string
   deliveryMode?: string
   location?: { city: string; address: string; addressDescription?: string; googleMapsUrl?: string }
@@ -715,7 +727,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
               : 'text-[#637084] hover:text-[#14243b]'
               }`}
           >
-            Awaiting Verification
+            {isAdmin ? 'Awaiting Verification' : 'Pending Bookings'}
           </button>
           <button
             type="button"
@@ -890,17 +902,19 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                       >
                                         Approve
                                       </button>
-                                      <button
-                                        type="button"
-                                        disabled={actionLoadingId === att._id}
-                                        onClick={() => {
-                                          setActionModal({ booking: att, action: 'reject' })
-                                          setDeclineNotes('')
-                                        }}
-                                        className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                                      >
-                                        Reject
-                                      </button>
+                                      {isAdmin && (
+                                        <button
+                                          type="button"
+                                          disabled={actionLoadingId === att._id}
+                                          onClick={() => {
+                                            setActionModal({ booking: att, action: 'reject' })
+                                            setDeclineNotes('')
+                                          }}
+                                          className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                                        >
+                                          Reject
+                                        </button>
+                                      )}
                                     </>
                                   )}
                                   {canManageGroup && isWaitlisted && (
@@ -914,7 +928,9 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                     </button>
                                   )}
                                   {!canManageGroup && isPending && (
-                                    <span className="text-[11px] text-[#8b94a1] italic">Admin verification</span>
+                                    <span className="text-[11px] text-[#8b94a1] italic">
+                                      {att.status === 'awaiting_payment' ? 'Awaiting payment' : 'Admin verification'}
+                                    </span>
                                   )}
                                 </div>
                               </td>
@@ -1005,7 +1021,29 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                       {b.date} at <strong>{b.time}</strong> ({b.durationMinutes}m)
                     </td>
                     <td className="py-3.5 px-4 font-bold text-[#14243b]">
-                      {b.amount ? `${b.amount} ${b.currency || 'EGP'}` : '—'}
+                      <div>{b.amount ? `${b.amount} ${b.currency || 'EGP'}` : '—'}</div>
+                      {b.amount && b.amount > 0 ? (
+                        <div className="mt-1 space-y-0.5">
+                          <span
+                            className={`inline-block rounded-md px-1.5 py-0.5 text-[9px] font-bold ${
+                              (b.commission?.acquisitionSource || b.acquisitionSource) === 'expert_referral'
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                                : 'bg-[#F1F5F9] border border-[#E2E8F0] text-[#637084]'
+                            }`}
+                          >
+                            {(b.commission?.acquisitionSource || b.acquisitionSource) === 'expert_referral'
+                              ? `Direct Link (${b.commission?.appliedPercent ?? 0}%)`
+                              : `Marketplace (${b.commission?.appliedPercent ?? 10}%)`}
+                          </span>
+                          {b.commission && (
+                            <p className="text-[10px] font-semibold text-[#637084]">
+                              {isAdmin
+                                ? `Fee: ${b.commission.platformFeeAmountEGP} EGP · Net: ${b.commission.expertNetAmountEGP} EGP`
+                                : `Your Net: ${b.commission.expertNetAmount} ${b.commission.currency}`}
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
                     </td>
 
                     {/* Google Meet Column */}
@@ -1200,16 +1238,24 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                         <span
                           className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${b.status === 'confirmed'
                             ? 'bg-emerald-100 text-emerald-800'
-                            : ['awaiting_verification', 'pending', 'awaiting_payment'].includes(
-                              b.status,
-                            )
+                            : b.status === 'awaiting_payment'
                               ? 'bg-amber-100 text-amber-800'
-                              : b.status === 'rejected'
-                                ? 'bg-red-100 text-red-800'
-                                : 'bg-neutral-100 text-neutral-700'
+                              : b.status === 'awaiting_verification'
+                                ? 'bg-amber-100 text-amber-800'
+                                : b.status === 'rejected'
+                                  ? 'bg-red-100 text-red-800'
+                                  : 'bg-neutral-100 text-neutral-700'
                             }`}
                         >
-                          {b.status}
+                          {b.status === 'awaiting_payment'
+                            ? 'Awaiting Payment'
+                            : b.status === 'awaiting_verification'
+                              ? 'Awaiting Verification'
+                              : b.status === 'confirmed'
+                                ? 'Confirmed'
+                                : b.status === 'rejected'
+                                  ? 'Declined'
+                                  : b.status}
                         </span>
                         {b.cancellation?.refundStatus === 'pending_admin' && (
                           <div className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 leading-tight">
@@ -1275,7 +1321,27 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                           b.status,
                         ) && (
                             <>
-                              {isAdmin ? (
+                              {b.status === 'awaiting_payment' ? (
+                                <>
+                                  <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
+                                    Awaiting Payment
+                                  </span>
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setApprovalMeetLink(b.googleMeetLink || '')
+                                        setApprovalBooking(b)
+                                      }}
+                                      disabled={isRowLoading}
+                                      className="rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 transition cursor-pointer"
+                                      title="Mark as paid and confirm appointment"
+                                    >
+                                      Mark Paid
+                                    </button>
+                                  )}
+                                </>
+                              ) : isAdmin ? (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1292,17 +1358,19 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                   Awaiting Admin Review
                                 </span>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setDeclineNotes('')
-                                  setActionModal({ booking: b, action: 'reject' })
-                                }}
-                                disabled={isRowLoading}
-                                className="rounded-full px-2 py-1 text-[10px] font-bold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                              >
-                                Decline
-                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeclineNotes('')
+                                    setActionModal({ booking: b, action: 'reject' })
+                                  }}
+                                  disabled={isRowLoading}
+                                  className="rounded-full px-2 py-1 text-[10px] font-bold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  Decline
+                                </button>
+                              )}
                             </>
                           )}
                         {isAdmin && (
@@ -1404,7 +1472,9 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#14243b]">
-                  Confirm Booking &amp; Create Google Meet
+                  {approvalBooking.status === 'awaiting_payment'
+                    ? 'Mark Booking as Paid & Confirm'
+                    : 'Confirm Booking & Create Google Meet'}
                 </h3>
                 <p className="text-[11px] text-[#8b94a1]">
                   Reference #
@@ -1483,8 +1553,10 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 className="rounded-full bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 {actionLoadingId === approvalBooking._id
-                  ? 'Approving...'
-                  : 'Confirm & Generate Meet'}
+                  ? 'Processing...'
+                  : approvalBooking.status === 'awaiting_payment'
+                    ? 'Mark as Paid & Confirm'
+                    : 'Confirm & Generate Meet'}
               </button>
             </div>
           </div>
@@ -1662,7 +1734,8 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 Amount: {selectedReceipt.amount} {selectedReceipt.currency || 'EGP'}
               </span>
               <div className="flex items-center gap-2">
-                {['awaiting_verification', 'pending', 'awaiting_payment'].includes(
+                {isAdmin &&
+                ['awaiting_verification', 'pending', 'awaiting_payment'].includes(
                   selectedReceipt.status,
                 ) ? (
                   <>
@@ -1678,18 +1751,16 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                     >
                       Decline
                     </button>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        disabled={actionLoadingId === selectedReceipt._id}
-                        onClick={() => executeBookingAction(selectedReceipt._id, 'approve')}
-                        className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                      >
-                        {actionLoadingId === selectedReceipt._id
-                          ? 'Approving...'
-                          : 'Approve & Create Meet'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={actionLoadingId === selectedReceipt._id}
+                      onClick={() => executeBookingAction(selectedReceipt._id, 'approve')}
+                      className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {actionLoadingId === selectedReceipt._id
+                        ? 'Approving...'
+                        : 'Approve & Create Meet'}
+                    </button>
                   </>
                 ) : (
                   <button

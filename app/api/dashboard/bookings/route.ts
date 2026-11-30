@@ -1,7 +1,12 @@
 import crypto from 'crypto'
 import { NextResponse } from 'next/server'
 import { ObjectId } from 'mongodb'
-import { getBookingsCollection, getServicesCollection, toObjectId } from '@/lib/db'
+import {
+  getBookingsCollection,
+  getPaymentProcessesCollection,
+  getServicesCollection,
+  toObjectId,
+} from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
 import {
   resolveExpertContact,
@@ -370,7 +375,7 @@ export async function PATCH(request: Request) {
         existing.reference?.startsWith('EV-')) &&
       Number(existing.amount || 0) <= 0
 
-    if (action === 'approve') {
+    if (action === 'approve' || action === 'mark_paid') {
       const canExpertApproveFreeEvent = auth.session.role === 'expert' && isFreeEventBooking
       if (auth.session.role !== 'admin' && !canExpertApproveFreeEvent) {
         return NextResponse.json(
@@ -395,6 +400,7 @@ export async function PATCH(request: Request) {
       updateDoc.paymentStatus = 'verified'
       updateDoc.verifiedBy = new ObjectId(auth.session.userId)
       updateDoc.verifiedAt = now
+      updateDoc.processedAt = now
       if (adminNotes) updateDoc.adminNotes = adminNotes
 
       // Ensure session timestamps exist
@@ -410,6 +416,30 @@ export async function PATCH(request: Request) {
       }
 
       await bookingsCol.updateOne({ _id: bookingObjId }, { $set: updateDoc })
+
+      // Synchronize associated payment process if one exists
+      try {
+        const paymentProcessesCol = await getPaymentProcessesCollection()
+        await paymentProcessesCol.updateOne(
+          {
+            $or: [
+              { bookingReference: existing.reference },
+              { bookingId: existing._id.toString() },
+              ...(existing.kashierSessionId ? [{ kashierSessionId: existing.kashierSessionId }] : []),
+            ],
+          },
+          {
+            $set: {
+              status: 'verified',
+              verifiedAt: now,
+              processedAt: now,
+              adminMarkedPaidBy: new ObjectId(auth.session.userId),
+            },
+          },
+        )
+      } catch (procErr: any) {
+        console.error('[PaymentProcess Sync Warning on Admin Approve]:', procErr?.message)
+      }
 
       // Automatically generate a real Google Meet link via BokBok Google OAuth integration
       let finalMeetLink = (manualLink || existing.googleMeetLink?.trim() || '').trim()
@@ -777,12 +807,11 @@ export async function PATCH(request: Request) {
         message: 'Attendee promoted from waitlist and notified by email.',
       })
     } else if (action === 'reject') {
-      const canExpertRejectFree = auth.session.role === 'expert' && isFreeEventBooking
-      if (auth.session.role !== 'admin' && !canExpertRejectFree) {
+      if (auth.session.role !== 'admin') {
         return NextResponse.json(
           {
             success: false,
-            error: 'Access denied: Only administrators can reject paid bookings.',
+            error: 'Access denied: Only administrators can decline or reject bookings.',
           },
           { status: 403 },
         )

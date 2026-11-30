@@ -10,6 +10,8 @@ import type { DayAvailability, TimeSlot } from '@/lib/data/availability'
 import { formatDateLabel, formatSlotLabel } from '@/lib/data/availability'
 import { CloudinaryUploadWidget } from '@/components/ui/cloudinary-upload-widget'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { Share2, Check } from 'lucide-react'
+import { buildExpertReferralUrl } from '@/lib/services/commission'
 
 interface ServiceItem {
   _id: string
@@ -93,6 +95,19 @@ export function ExpertProfileView({ slug }: { slug: string }) {
 
   const [slots, setSlots] = useState<TimeSlot[]>([])
   const [loadingSlots, setLoadingSlots] = useState(false)
+  const [viewerExpertId, setViewerExpertId] = useState<string | null>(null)
+  const [copiedProfileLink, setCopiedProfileLink] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.user?.expertId) {
+          setViewerExpertId(String(json.user.expertId))
+        }
+      })
+      .catch(() => {})
+  }, [])
   const [selectedTime, setSelectedTime] = useState<string>('')
 
   // Client Details & InstaPay
@@ -515,6 +530,38 @@ export function ExpertProfileView({ slug }: { slug: string }) {
                       {isAr ? 'خبير معتمد • منصة موثوقة' : 'Vetted expert • Marketplace'}
                     </span>
                     <span className="text-xs font-semibold text-muted-foreground">{profile.location}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (typeof window === 'undefined') return
+                        const profileSlug = profile.slug || slug
+                        const isOwningExpert = Boolean(
+                          viewerExpertId && profileId && viewerExpertId === String(profileId),
+                        )
+                        const shareUrl = isOwningExpert
+                          ? buildExpertReferralUrl({
+                              origin: window.location.origin,
+                              path: `/experts/${profileSlug}`,
+                              expertSlugOrId: profileSlug,
+                            })
+                          : `${window.location.origin}/experts/${profileSlug}`
+                        navigator.clipboard.writeText(shareUrl)
+                        setCopiedProfileLink(true)
+                        setTimeout(() => setCopiedProfileLink(false), 2500)
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[10px] font-bold text-primary hover:border-primary transition"
+                    >
+                      {copiedProfileLink ? <Check size={11} /> : <Share2 size={11} />}
+                      <span>
+                        {copiedProfileLink
+                          ? isAr
+                            ? 'تم النسخ!'
+                            : 'Copied!'
+                          : isAr
+                            ? 'مشاركة الملف'
+                            : 'Share Profile'}
+                      </span>
+                    </button>
                   </div>
                   <h2 className="mt-2 font-body text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-primary break-words">
                     {profile.name}

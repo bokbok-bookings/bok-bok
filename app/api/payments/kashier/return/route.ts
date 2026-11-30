@@ -130,8 +130,8 @@ async function handleReturn(request: NextRequest) {
 
   const activeSessionId = sessionId || booking.kashierSessionId
   const rawStatus = (paymentStatus || '').toUpperCase()
-  let isSuccess = ['SUCCESS', 'APPROVED', 'PAID'].includes(rawStatus)
-  let isExplicitFailure = ['FAILED', 'FAILURE', 'DECLINED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'ABANDONED'].includes(rawStatus)
+  let isSuccess = isPaymentSuccessful({ status: rawStatus, paymentStatus: rawStatus })
+  let isExplicitFailure = isPaymentFailed({ status: rawStatus, paymentStatus: rawStatus })
 
   // Double-check with Kashier API if ambiguous
   if (!isSuccess && !isExplicitFailure && activeSessionId) {
@@ -139,6 +139,9 @@ async function handleReturn(request: NextRequest) {
       const sessionDetails = await getPaymentSession(activeSessionId)
       isSuccess = isPaymentSuccessful(sessionDetails)
       isExplicitFailure = isPaymentFailed(sessionDetails)
+      if (!transactionId && sessionDetails.transactionId) {
+        transactionId = sessionDetails.transactionId
+      }
       if (sessionDetails.declinedReason) {
         failureReason = sessionDetails.declinedReason
       }
@@ -159,6 +162,7 @@ async function handleReturn(request: NextRequest) {
       sessionId: activeSessionId,
       transactionId: transactionId || undefined,
       responseMessage: paymentStatus || 'SUCCESS',
+      processedAt: new Date(),
     })
 
     const targetUrl = `${baseUrl}${bookingPagePath}?${tokenQuery}&payment=success`

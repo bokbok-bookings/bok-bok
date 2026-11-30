@@ -24,6 +24,7 @@ export default async function ExpertServicesPage() {
     <div className="space-y-6">
       <ServicesManager
         expertId={effectiveExpertId}
+        expertSlug={expertDoc?.slug || effectiveExpertId}
         expertName={expertDoc?.name || session.displayName}
       />
     </div>

@@ -327,13 +327,27 @@ export default function ExpertProfilePage() {
           </p>
         </div>
         {profile?.slug && (
-          <Link
-            href={`/experts/${profile.slug}`}
-            target="_blank"
-            className="rounded-full border border-border bg-surface px-4 py-2 text-xs font-bold text-primary hover:border-primary"
-          >
-            Preview Profile ↗
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window === 'undefined') return
+                const url = `${window.location.origin}/experts/${profile.slug}?ref=${encodeURIComponent(profile.slug)}`
+                navigator.clipboard.writeText(url)
+                setMessage('Personal referral link copied! Clients booking within 30 days count as your direct referrals.')
+              }}
+              className="rounded-full bg-[#14243b] px-4 py-2 text-xs font-bold text-white hover:bg-[#2855C5] transition"
+            >
+              Copy Referral Link
+            </button>
+            <Link
+              href={`/experts/${profile.slug}`}
+              target="_blank"
+              className="rounded-full border border-border bg-surface px-4 py-2 text-xs font-bold text-primary hover:border-primary"
+            >
+              Preview Profile ↗
+            </Link>
+          </div>
         )}
       </div>
 

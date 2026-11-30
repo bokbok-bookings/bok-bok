@@ -24,6 +24,9 @@ export default function AdminOverviewPage() {
     approvedExperts: 0,
     totalExperts: 0,
     totalUsers: 0,
+    totalGrossSalesEGP: 0,
+    bokBokNetProfitEGP: 0,
+    expertNetProfitEGP: 0,
   })
 
   // Modals & Action states
@@ -38,18 +41,20 @@ export default function AdminOverviewPage() {
   const loadOverviewData = useCallback(async () => {
     setLoading(true)
     try {
-      const [expRes, srvRes, usersRes, bookingsRes] = await Promise.all([
+      const [expRes, srvRes, usersRes, bookingsRes, analyticsRes] = await Promise.all([
         fetch('/api/admin/experts'),
         fetch('/api/admin/services'),
         fetch('/api/admin/users'),
         fetch('/api/dashboard/bookings'),
+        fetch('/api/analytics/earnings?range=all'),
       ])
 
-      const [expJson, srvJson, usersJson, bookingsJson] = await Promise.all([
+      const [expJson, srvJson, usersJson, bookingsJson, analyticsJson] = await Promise.all([
         expRes.json(),
         srvRes.json(),
         usersRes.json(),
         bookingsRes.json(),
+        analyticsRes.json().catch(() => ({ success: false })),
       ])
 
       let pendingExpCount = 0
@@ -81,7 +86,10 @@ export default function AdminOverviewPage() {
         const allBookings: BookingDocItem[] = bookingsJson.data || []
         setBookings(allBookings)
         pendingBookingsCount = allBookings.filter(
-          (b) => b.status === 'awaiting_verification' || b.status === 'pending'
+          (b) =>
+            b.status === 'awaiting_verification' ||
+            b.status === 'pending' ||
+            b.status === 'awaiting_payment'
         ).length
       }
 
@@ -92,6 +100,9 @@ export default function AdminOverviewPage() {
         approvedExperts: approvedExpCount,
         totalExperts: expJson.data?.length || 0,
         totalUsers: userCount,
+        totalGrossSalesEGP: analyticsJson?.summary?.totalGrossSalesEGP || 0,
+        bokBokNetProfitEGP: analyticsJson?.summary?.bokBokNetProfitEGP || 0,
+        expertNetProfitEGP: analyticsJson?.summary?.expertNetProfitEGP || 0,
       })
     } catch (err) {
       console.error('Failed to load admin overview:', err)
@@ -105,7 +116,7 @@ export default function AdminOverviewPage() {
       const urlTab = new URLSearchParams(window.location.search).get('tab')
       if (
         urlTab &&
-        ['queue', 'services', 'bookings', 'attendance', 'categories', 'experts', 'users'].includes(
+        ['analytics', 'queue', 'services', 'bookings', 'attendance', 'categories', 'experts', 'users'].includes(
           urlTab
         )
       ) {
@@ -121,16 +132,16 @@ export default function AdminOverviewPage() {
     action: 'approve' | 'reject'
   ) => {
     let adminNotes = ''
+    const isAwaitingPayment = booking.status === 'awaiting_payment'
     if (action === 'reject') {
       const reason = prompt('Reason for declining this booking (sent to client):')
       if (reason === null) return
       adminNotes = reason
     } else {
-      if (
-        !confirm(
-          `Confirm booking #${booking.reference || booking._id.slice(-6)} for ${booking.clientName}? This will generate a Google Meet link and notify both client and expert.`
-        )
-      ) {
+      const confirmPrompt = isAwaitingPayment
+        ? `Mark booking #${booking.reference || booking._id.slice(-6)} as PAID for ${booking.clientName}? This will confirm the appointment, generate a Google Meet link, and notify both client and expert.`
+        : `Confirm booking #${booking.reference || booking._id.slice(-6)} for ${booking.clientName}? This will generate a Google Meet link and notify both client and expert.`
+      if (!confirm(confirmPrompt)) {
         return
       }
     }
@@ -154,7 +165,9 @@ export default function AdminOverviewPage() {
           text:
             json.warning ||
             (action === 'approve'
-              ? `Booking #${booking.reference || ''} confirmed! Google Meet created & confirmation emails sent.`
+              ? isAwaitingPayment
+                ? `Booking #${booking.reference || ''} marked as paid! Google Meet created & confirmation emails sent.`
+                : `Booking #${booking.reference || ''} confirmed! Google Meet created & confirmation emails sent.`
               : `Booking #${booking.reference || ''} declined.`),
         })
         await loadOverviewData()
@@ -212,7 +225,10 @@ export default function AdminOverviewPage() {
     (e) => e.status === 'pending_review' || Boolean(e.hasPendingInfoUpdate)
   )
   const pendingBookingsList = bookings.filter(
-    (b) => b.status === 'awaiting_verification' || b.status === 'pending'
+    (b) =>
+      b.status === 'awaiting_verification' ||
+      b.status === 'pending' ||
+      b.status === 'awaiting_payment'
   )
   const displayedBookings =
     bookingViewMode === 'pending' ? pendingBookingsList : bookings.slice(0, 15)
@@ -297,6 +313,57 @@ export default function AdminOverviewPage() {
           </button>
         </div>
       )}
+
+      {/* Platform Sales & Bok Bok Net Profit Strip */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Link
+          href="/admin/analytics"
+          className="group rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs hover:border-[#14243b] transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
+              Total Gross Sales (GMV)
+            </span>
+            <ArrowRight size={14} className="text-[#8b94a1] group-hover:translate-x-0.5 transition" />
+          </div>
+          <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#14243b]">
+            {stats.totalGrossSalesEGP.toLocaleString('en-US')} EGP
+          </p>
+          <p className="mt-1 text-xs text-[#637084]">Realized paid bookings across markets</p>
+        </Link>
+
+        <Link
+          href="/admin/analytics"
+          className="group rounded-3xl bg-[#14243b] p-5 text-white shadow-sm hover:bg-[#1c314f] transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-black uppercase tracking-wider text-accent">
+              Bok Bok Net Profit
+            </span>
+            <ArrowRight size={14} className="text-accent group-hover:translate-x-0.5 transition" />
+          </div>
+          <p className="mt-2 text-2xl sm:text-3xl font-bold text-white">
+            {stats.bokBokNetProfitEGP.toLocaleString('en-US')} EGP
+          </p>
+          <p className="mt-1 text-xs text-white/75">Platform commission retained after refunds</p>
+        </Link>
+
+        <Link
+          href="/admin/analytics"
+          className="group rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs hover:border-[#14243b] transition"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
+              Expert Net Payouts
+            </span>
+            <ArrowRight size={14} className="text-[#8b94a1] group-hover:translate-x-0.5 transition" />
+          </div>
+          <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#14243b]">
+            {stats.expertNetProfitEGP.toLocaleString('en-US')} EGP
+          </p>
+          <p className="mt-1 text-xs text-[#637084]">Open full sales & service breakdown →</p>
+        </Link>
+      </div>
 
       {/* Key Metrics Row (Clickable to navigate to dedicated pages) */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -458,7 +525,10 @@ export default function AdminOverviewPage() {
           <div className="space-y-3">
             {displayedBookings.map((b) => {
               const isPendingBooking =
-                b.status === 'awaiting_verification' || b.status === 'pending'
+                b.status === 'awaiting_verification' ||
+                b.status === 'pending' ||
+                b.status === 'awaiting_payment'
+              const isAwaitingPayment = b.status === 'awaiting_payment'
               const isActionLoading = bookingActionLoadingId === b._id
               const expertName = expertNameMap[b.expertId] || 'Expert'
 
@@ -479,14 +549,18 @@ export default function AdminOverviewPage() {
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${b.status === 'confirmed'
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                            : isPendingBooking
+                            : b.status === 'awaiting_payment'
                               ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                              : 'bg-rose-100 text-rose-800 border border-rose-200'
+                              : isPendingBooking
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'bg-rose-100 text-rose-800 border border-rose-200'
                             }`}
                         >
-                          {b.status === 'awaiting_verification'
-                            ? 'Awaiting Verification'
-                            : b.status}
+                          {b.status === 'awaiting_payment'
+                            ? 'Awaiting Payment (Kashier)'
+                            : b.status === 'awaiting_verification'
+                              ? 'Awaiting Verification'
+                              : b.status}
                         </span>
                         <span className="text-xs font-bold text-[#14243b]">
                           {b.serviceTitle?.en || b.serviceTitle?.ar || 'Consultation Session'}
@@ -511,7 +585,7 @@ export default function AdminOverviewPage() {
                         </span>
                         {b.amount !== undefined && (
                           <span>
-                            
+
                             <strong className="text-[#14243b]">
                               {b.amount} {b.currency || 'EGP'}
                             </strong>{' '}
@@ -559,10 +633,16 @@ export default function AdminOverviewPage() {
                             type="button"
                             disabled={isActionLoading}
                             onClick={() => handleBookingQuickAction(b, 'approve')}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition shadow-xs disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition shadow-xs disabled:opacity-50 cursor-pointer"
                           >
                             <Check size={13} />
-                            {isActionLoading ? 'Confirming...' : 'Confirm & Create Meet'}
+                            {isActionLoading
+                              ? isAwaitingPayment
+                                ? 'Marking Paid...'
+                                : 'Confirming...'
+                              : isAwaitingPayment
+                                ? 'Mark as Paid'
+                                : 'Confirm & Create Meet'}
                           </button>
                         </>
                       )}

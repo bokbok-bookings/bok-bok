@@ -294,15 +294,19 @@ export function isPaymentSuccessful(data: KashierSessionDetails | Record<string,
   const status = typeof data.status === 'string' ? data.status.toUpperCase() : ''
   const paymentStatus =
     typeof data.paymentStatus === 'string' ? data.paymentStatus.toUpperCase() : ''
+  const responseCode = String(data.transactionResponseCode ?? data.responseCode ?? '').trim()
 
-  return (
-    status === 'PAID' ||
-    status === 'SUCCESS' ||
-    status === 'APPROVED' ||
-    paymentStatus === 'SUCCESS' ||
-    paymentStatus === 'PAID' ||
-    paymentStatus === 'APPROVED'
-  )
+  const successStatuses = new Set(['PAID', 'SUCCESS', 'APPROVED', 'CAPTURED', 'COMPLETED'])
+
+  if (successStatuses.has(status) || successStatuses.has(paymentStatus)) {
+    return true
+  }
+
+  if (responseCode === '00' && !isPaymentFailed(data)) {
+    return true
+  }
+
+  return false
 }
 
 export function isPaymentFailed(data: KashierSessionDetails | Record<string, any>): boolean {

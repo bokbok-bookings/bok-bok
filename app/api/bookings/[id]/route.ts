@@ -226,6 +226,8 @@ export async function GET(request: Request, context: RouteContext) {
         status: booking.status,
         paymentMethod: booking.paymentMethod || (booking.paymentReceiptUrl ? 'instapay' : null),
         paymentStatus: booking.paymentStatus || null,
+        verifiedAt: booking.verifiedAt || null,
+        processedAt: booking.processedAt || booking.verifiedAt || null,
         kashierTransactionId: booking.kashierTransactionId || null,
         kashierResponseMessage: booking.kashierResponseMessage || null,
         originalAmount: booking.originalAmount || null,

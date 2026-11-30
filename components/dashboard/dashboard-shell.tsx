@@ -44,6 +44,10 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
       href: '/dashboard',
     },
     {
+      name: 'Sales & Net Profit',
+      href: '/dashboard/analytics',
+    },
+    {
       name: 'Services & Offerings',
       href: '/dashboard/services',
     },

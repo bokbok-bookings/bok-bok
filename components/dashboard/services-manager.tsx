@@ -23,6 +23,10 @@ import {
   formatRefundPolicyDetails,
 } from '@/lib/services/refund-policies'
 import {
+  buildExpertReferralUrl,
+  normalizeCommissionRates,
+} from '@/lib/services/commission'
+import {
   type MarketCode,
   ALL_MARKET_CODES,
   GCC_MARKET_CODES,
@@ -89,6 +93,10 @@ export interface ServiceItem {
     rules: Array<{ refundPercentage: number; minimumHoursBefore: number }>
   }
   availableMarkets?: MarketCode[]
+  commissionRates?: {
+    expertReferralPercent: number
+    platformPercent: number
+  }
   pricing: {
     baseCurrency: string
     prices: Record<string, number>
@@ -111,12 +119,14 @@ export interface ServiceItem {
 
 interface ServicesManagerProps {
   expertId: string
+  expertSlug?: string
   expertName?: string
 }
 
-export function ServicesManager({ expertId, expertName }: ServicesManagerProps) {
+export function ServicesManager({ expertId, expertSlug, expertName }: ServicesManagerProps) {
   const { isAr, dir } = useLanguage()
   const [services, setServices] = useState<ServiceItem[]>([])
+  const [resolvedSlug, setResolvedSlug] = useState<string>(expertSlug || '')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
@@ -124,10 +134,27 @@ export function ServicesManager({ expertId, expertName }: ServicesManagerProps) 
   const [saving, setSaving] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (expertSlug) {
+      setResolvedSlug(expertSlug)
+      return
+    }
+    fetch('/api/dashboard/profile')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.data?.slug) setResolvedSlug(json.data.slug)
+      })
+      .catch(() => {})
+  }, [expertSlug])
+
   const handleCopyLink = (service: ServiceItem) => {
     if (typeof window === 'undefined') return
     const identifier = service.slug || service._id
-    const url = `${window.location.origin}/services/${identifier}`
+    const url = buildExpertReferralUrl({
+      origin: window.location.origin,
+      path: `/services/${identifier}`,
+      expertSlugOrId: resolvedSlug || expertId,
+    })
     navigator.clipboard.writeText(url)
     setCopiedId(service._id)
     setTimeout(() => setCopiedId(null), 2500)
@@ -817,13 +844,28 @@ export function ServicesManager({ expertId, expertName }: ServicesManagerProps) 
                       </span>
                       {(() => {
                         const pol = formatRefundPolicyDetails(s.refundPolicy, isAr ? 'ar' : 'en')
+                        const comm = normalizeCommissionRates(s.commissionRates)
                         return (
-                          <span
-                            className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-indigo-800 font-bold"
-                            title={pol.description}
-                          >
-                            {pol.name}
-                          </span>
+                          <>
+                            <span
+                              className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-indigo-800 font-bold"
+                              title={pol.description}
+                            >
+                              {pol.name}
+                            </span>
+                            <span
+                              className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 font-bold"
+                              title={
+                                isAr
+                                  ? `عمولة رابطك الشخصي: ${comm.expertReferralPercent}% (لمدة 30 يوم) · عمولة المنصة: ${comm.platformPercent}%`
+                                  : `Direct referral link fee: ${comm.expertReferralPercent}% (30-day window) · Marketplace fee: ${comm.platformPercent}%`
+                              }
+                            >
+                              {isAr
+                                ? `${comm.expertReferralPercent}% رابطك · ${comm.platformPercent}% المنصة`
+                                : `${comm.expertReferralPercent}% Ref Link · ${comm.platformPercent}% Marketplace`}
+                            </span>
+                          </>
                         )
                       })()}
                       {s.requiresLicensingReview && (
@@ -957,10 +999,17 @@ export function ServicesManager({ expertId, expertName }: ServicesManagerProps) 
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleCopyLink(s)}
+                      title={
+                        isAr
+                          ? 'ينسخ رابط الخدمة مرفقاً برمز إحالتك الخاص (?ref=) لتطبيق عمولة الإحالة المخفضة لمدة 30 يوماً'
+                          : 'Copies service link with your personal ?ref= code (30-day attribution window)'
+                      }
                       className="inline-flex items-center gap-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] px-2.5 py-1 text-[11px] font-bold text-[#101F49] hover:bg-[#101F49] hover:text-white transition"
                     >
                       {copiedId === s._id ? <Check size={12} className="text-emerald-500" /> : <Share2 size={12} />}
-                      {copiedId === s._id ? 'Copied Link!' : 'Share Link'}
+                      {copiedId === s._id
+                        ? isAr ? 'تم نسخ رابط الإحالة!' : 'Referral Link Copied!'
+                        : isAr ? 'نسخ رابط الإحالة' : 'Copy Referral Link'}
                     </button>
                     {s.isActive && s.approvalStatus === 'approved' && (
                       <a
@@ -1863,6 +1912,45 @@ export function ServicesManager({ expertId, expertName }: ServicesManagerProps) 
                   })}
                 </div>
               </div>
+
+              {/* Dual Commission Structure Notice (Read-Only for Experts, Admin-Controlled) */}
+              {(() => {
+                const activeComm = normalizeCommissionRates(editingService?.commissionRates)
+                return (
+                  <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#101F49]">
+                        {isAr ? 'نموذج عمولة المنصة والإحالة المباشرة' : 'Service Commission & Referral Structure'}
+                      </span>
+                      <span className="rounded-full bg-[#E8EFFF] px-2.5 py-0.5 text-[10px] font-bold text-[#2855C5]">
+                        {isAr ? 'تُدار بواسطة الإدارة' : 'Managed by Admin'}
+                      </span>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                      <div className="rounded-xl border border-[#E2E8F0] bg-white p-3">
+                        <p className="font-bold text-emerald-700">
+                          {activeComm.expertReferralPercent}% — {isAr ? 'عبر رابط الإحالة الخاص بك' : 'Via Your Referral Link'}
+                        </p>
+                        <p className="text-[11px] text-[#637084] mt-0.5">
+                          {isAr
+                            ? 'تُطبق تلقائياً لمدة 30 يوماً عندما يزور العميل ملفك أو خدمتك عبر رابط مشاركتك.'
+                            : 'Applied automatically for 30 days when clients visit via your Copy Referral Link button.'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#E2E8F0] bg-white p-3">
+                        <p className="font-bold text-[#101F49]">
+                          {activeComm.platformPercent}% — {isAr ? 'عملاء سوق بوك بوك' : 'Bok Bok Marketplace'}
+                        </p>
+                        <p className="text-[11px] text-[#637084] mt-0.5">
+                          {isAr
+                            ? 'تُطبق فقط عندما يكتشفك العميل عبر البحث أو الأقسام أو حملات بوك بوك التسويقية.'
+                            : 'Applied when Bok Bok brings you a new client via search, directory, or platform marketing.'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
 
               {/* Target Markets & Multi-Currency Pricing Matrix */}
               <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 sm:p-5 space-y-4">

@@ -4,6 +4,7 @@ import { getServicesCollection, toObjectId } from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
 import { validateServiceInput, stripUnverifiedAccreditationClaims } from '@/lib/services/service-validation'
 import { slugify } from '@/lib/services/service-types'
+import { normalizeCommissionRates } from '@/lib/services/commission'
 import { ensureEventServiceMeetLink } from '@/lib/google-calendar'
 
 export const dynamic = 'force-dynamic'
@@ -66,6 +67,7 @@ export async function GET(request: Request) {
       ...doc,
       _id: doc._id.toString(),
       expertId: doc.expertId.toString(),
+      commissionRates: normalizeCommissionRates(doc.commissionRates),
     }))
 
     return NextResponse.json({ success: true, data: formatted })
@@ -172,6 +174,10 @@ export async function POST(request: Request) {
       breakAfterMinutes: validation.value.breakAfterMinutes,
       minNoticeHours: validation.value.minNoticeHours !== undefined ? validation.value.minNoticeHours : 24,
       refundPolicy: validation.value.refundPolicy,
+      commissionRates:
+        auth.session.role === 'admin' && body.commissionRates
+          ? normalizeCommissionRates(body.commissionRates)
+          : normalizeCommissionRates(null),
       availableMarkets: validation.value.availableMarkets,
       pricing: validation.value.pricing,
       isActive: body.isActive !== false,
@@ -312,6 +318,14 @@ export async function PUT(request: Request) {
       breakAfterMinutes: validation.value.breakAfterMinutes,
       minNoticeHours: validation.value.minNoticeHours !== undefined ? validation.value.minNoticeHours : 24,
       refundPolicy: validation.value.refundPolicy,
+      commissionRates:
+        auth.session.role === 'admin' && body.commissionRates
+          ? normalizeCommissionRates({
+              ...body.commissionRates,
+              updatedAt: new Date(),
+              updatedBy: auth.session.email || auth.session.userId,
+            })
+          : normalizeCommissionRates(existing.commissionRates),
       availableMarkets: validation.value.availableMarkets,
       pricing: validation.value.pricing,
       isStructuredVocationalProgramme: validation.value.isStructuredVocationalProgramme,

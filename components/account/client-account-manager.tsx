@@ -456,13 +456,21 @@ export function ClientAccountManager({ user }: ClientAccountManagerProps) {
         </span>
       )
     }
-    if (['awaiting_verification', 'pending', 'awaiting_payment'].includes(b.status)) {
+    if (b.status === 'awaiting_payment') {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 border border-amber-200">
+          <Hourglass size={13} />
+          {isAr ? 'في انتظار إتمام الدفع' : 'Awaiting Payment'}
+        </span>
+      )
+    }
+    if (['awaiting_verification', 'pending'].includes(b.status)) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 border border-amber-200">
           <Hourglass size={13} />
           {b.isEventBooking && Number(b.amount || 0) <= 0
-            ? isAr ? 'بانتظار موافقة الخبير / الإدارة' : 'Pending Approval'
-            : isAr ? 'قيد المراجعة / الدفع' : 'Pending Verification'}
+            ? isAr ? 'بانتظار موافقة الإدارة' : 'Pending Approval'
+            : isAr ? 'قيد مراجعة التحويل' : 'Awaiting Verification'}
         </span>
       )
     }

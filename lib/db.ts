@@ -10,11 +10,19 @@ import type {
   ServiceRefundPolicy,
   BookingRefundPolicySnapshot,
 } from '@/lib/services/refund-policies'
+import type {
+  AcquisitionSource,
+  ServiceCommissionRates,
+  BookingCommissionSnapshot,
+} from '@/lib/services/commission'
 import type { MarketCode, CurrencyCode } from '@/lib/geo/markets'
 
 export type {
   ServiceRefundPolicy,
   BookingRefundPolicySnapshot,
+  AcquisitionSource,
+  ServiceCommissionRates,
+  BookingCommissionSnapshot,
   MarketCode,
   CurrencyCode,
 }
@@ -293,6 +301,7 @@ export interface ServiceDoc {
   breakAfterMinutes: number
   minNoticeHours?: number // Minimum notice required before booking (0 = same day, 24 = day before (default), 48 = 2 days, etc.)
   refundPolicy?: ServiceRefundPolicy
+  commissionRates?: ServiceCommissionRates
   availableMarkets?: MarketCode[] // Markets where this service is offered (e.g. ['EG', 'SA', 'AE', 'GLOBAL']). Default is ['EG'].
   pricing: {
     baseCurrency: string // e.g. 'EGP'
@@ -502,6 +511,8 @@ export interface BookingDoc {
   clientPhone?: string
   intakeAnswers?: BookingIntakeAnswer[]
   refundPolicy?: BookingRefundPolicySnapshot
+  acquisitionSource?: AcquisitionSource
+  commission?: BookingCommissionSnapshot
   date: string // YYYY-MM-DD
   time: string // HH:mm
   durationMinutes: number
@@ -527,6 +538,7 @@ export interface BookingDoc {
   adminNotes?: string
   verifiedBy?: ObjectId
   verifiedAt?: Date
+  processedAt?: Date
   createdAt: Date
   updatedAt?: Date
   googleCalendarEventId?: string
@@ -766,6 +778,10 @@ export interface PaymentProcessDoc {
   originalCurrency?: string
   exchangeRate?: number
   chargedAmountEGP?: number
+  acquisitionSource?: AcquisitionSource
+  commissionPercent?: number
+  platformFeeAmount?: number
+  expertNetAmount?: number
   kashierSessionId?: string
   kashierTransactionId?: string
   kashierResponseMessage?: string
@@ -851,6 +867,7 @@ export async function ensureDbIndexes(): Promise<void> {
         safeCreateIndex(db.collection('bookings'), { expertAccessToken: 1 }, { sparse: true }),
         safeCreateIndex(db.collection('bookings'), { attendanceStatus: 1 }),
         safeCreateIndex(db.collection('bookings'), { sessionStartAt: 1, status: 1 }),
+        safeCreateIndex(db.collection('bookings'), { acquisitionSource: 1 }),
         safeCreateIndex(db.collection('bookings'), { kashierSessionId: 1 }, { sparse: true }),
         safeCreateIndex(db.collection('payment_processes'), { bookingReference: 1 }),
         safeCreateIndex(db.collection('payment_processes'), { kashierSessionId: 1 }, { sparse: true }),

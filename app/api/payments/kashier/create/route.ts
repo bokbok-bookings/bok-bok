@@ -18,6 +18,11 @@ import { getSession } from '@/lib/auth/session'
 import { isAllowedMvpCategory, isAllowedMvpSubcategory } from '@/lib/data/categories'
 import { computeSessionBounds } from '@/lib/email/scheduler'
 import { createBookingRefundPolicySnapshot } from '@/lib/services/refund-policies'
+import {
+  readAttributionMapFromCookieHeader,
+  resolveBookingAttribution,
+  createBookingCommissionSnapshot,
+} from '@/lib/services/commission'
 import { getServerGeo } from '@/lib/geo/server'
 import {
   isServiceAvailableInMarket,
@@ -167,6 +172,21 @@ export async function POST(request: Request) {
     const reference = `BK-${Math.floor(1000 + Math.random() * 9000)}`
     const rescheduleToken = crypto.randomBytes(24).toString('hex')
     const refundPolicySnapshot = createBookingRefundPolicySnapshot(serviceDoc.refundPolicy)
+    const attributionMap = readAttributionMapFromCookieHeader(request.headers.get('cookie'))
+    const attribution = resolveBookingAttribution({
+      cookieMap: attributionMap,
+      expertSlug: expertSlug || expertDoc.slug,
+      expertId: expertId,
+    })
+    const commissionSnapshot = createBookingCommissionSnapshot({
+      serviceRates: serviceDoc.commissionRates,
+      acquisitionSource: attribution.acquisitionSource,
+      grossAmount: originalAmount,
+      currency: originalCurrency,
+      grossAmountEGP: chargeAmountEGP,
+      referralCode: attribution.referralCode,
+      attributedAt: attribution.attributedAt,
+    })
 
     // Handle Workshops & Webinars vs 1-on-1 Consultations
     if (serviceDoc.bookingType === 'WORKSHOP' || serviceDoc.bookingType === 'WEBINAR') {
@@ -219,6 +239,8 @@ export async function POST(request: Request) {
         bookingType: serviceDoc.bookingType,
         registrationType: 'seat' as const,
         refundPolicy: refundPolicySnapshot,
+        acquisitionSource: attribution.acquisitionSource,
+        commission: commissionSnapshot,
         date: eventDate,
         time: eventTime,
         ...(clientObjId ? { clientId: clientObjId } : {}),
@@ -263,6 +285,10 @@ export async function POST(request: Request) {
         originalCurrency,
         exchangeRate,
         chargedAmountEGP: chargeAmountEGP,
+        acquisitionSource: attribution.acquisitionSource,
+        commissionPercent: commissionSnapshot.appliedPercent,
+        platformFeeAmount: commissionSnapshot.platformFeeAmountEGP,
+        expertNetAmount: commissionSnapshot.expertNetAmountEGP,
         status: 'awaiting_payment',
         createdAt: new Date(),
       })
@@ -372,6 +398,8 @@ export async function POST(request: Request) {
       serviceId: serviceDoc._id,
       serviceTitle: verifiedServiceTitle,
       refundPolicy: refundPolicySnapshot,
+      acquisitionSource: attribution.acquisitionSource,
+      commission: commissionSnapshot,
       date,
       time,
       ...(clientObjId ? { clientId: clientObjId } : {}),
@@ -410,6 +438,10 @@ export async function POST(request: Request) {
       originalCurrency,
       exchangeRate,
       chargedAmountEGP: chargeAmountEGP,
+      acquisitionSource: attribution.acquisitionSource,
+      commissionPercent: commissionSnapshot.appliedPercent,
+      platformFeeAmount: commissionSnapshot.platformFeeAmountEGP,
+      expertNetAmount: commissionSnapshot.expertNetAmountEGP,
       status: 'awaiting_payment',
       createdAt: new Date(),
     })

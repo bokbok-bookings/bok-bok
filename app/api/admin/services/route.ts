@@ -14,6 +14,11 @@ import {
   detectUnverifiedAccreditationClaim,
 } from '@/lib/services/service-validation'
 import { ensureEventServiceMeetLink } from '@/lib/google-calendar'
+import {
+  normalizeCommissionRates,
+  isValidCommissionPercent,
+  clampPercent,
+} from '@/lib/services/commission'
 
 export const dynamic = 'force-dynamic'
 
@@ -87,6 +92,7 @@ export async function GET(request: Request) {
         isMvpTaxonomyValid: catValid && subValid && s.serviceKind !== 'GENERAL_SERVICE',
         excludedPolicyViolation: excludedCheck.excluded ? excludedCheck.reason : null,
         requiresLicensingReview: vocationalFlagged,
+        commissionRates: normalizeCommissionRates(s.commissionRates),
       }
     })
 
@@ -286,6 +292,43 @@ export async function PATCH(request: Request) {
         if (updates.subcategorySlug) updateDoc.subcategorySlug = updates.subcategorySlug
         if (updates.thumbnailUrl !== undefined) updateDoc.thumbnailUrl = updates.thumbnailUrl || null
       }
+    } else if (action === 'update_commission') {
+      if (
+        !isValidCommissionPercent(body.expertReferralPercent) ||
+        !isValidCommissionPercent(body.platformPercent)
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              'Both expertReferralPercent and platformPercent must be valid numbers between 0 and 100.',
+          },
+          { status: 400 },
+        )
+      }
+
+      const nextRates = {
+        expertReferralPercent: clampPercent(body.expertReferralPercent, 0),
+        platformPercent: clampPercent(body.platformPercent, 10),
+        updatedAt: new Date(),
+        updatedBy: auth.session.email || auth.session.userId,
+      }
+
+      await servicesCol.updateOne(
+        { _id: serviceObjId },
+        {
+          $set: {
+            commissionRates: nextRates,
+            updatedAt: new Date(),
+          },
+        },
+      )
+
+      return NextResponse.json({
+        success: true,
+        commissionRates: nextRates,
+        message: `Commission rates updated (${nextRates.expertReferralPercent}% direct link / ${nextRates.platformPercent}% marketplace).`,
+      })
     } else {
       return NextResponse.json({ success: false, error: 'Invalid action' }, { status: 400 })
     }

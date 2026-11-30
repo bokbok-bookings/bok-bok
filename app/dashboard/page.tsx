@@ -9,6 +9,8 @@ import {
   toObjectId,
 } from '@/lib/db'
 import { computeSessionBounds } from '@/lib/email/scheduler'
+import { computeRealizedBookingFinancials, roundMoney } from '@/lib/services/commission'
+import { ReferralLinkBanner } from '@/components/dashboard/referral-link-banner'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,6 +83,8 @@ export default async function DashboardPage() {
     totalServicesCount,
     todayBookings,
     recentBookings,
+    allExpertBookings,
+    allExpertServices,
   ] = await Promise.all([
     expertsCol.findOne({ _id: expertObjId }),
     bookingsCol.countDocuments({
@@ -100,7 +104,25 @@ export default async function DashboardPage() {
       .sort({ createdAt: -1 })
       .limit(6)
       .toArray(),
+    bookingsCol.find({ expertId: expertObjId }).toArray(),
+    servicesCol.find({ expertId: expertObjId }).project({ commissionRates: 1 }).toArray(),
   ])
+
+  const srvRatesMap = new Map(allExpertServices.map((s) => [s._id.toString(), s.commissionRates]))
+  let totalGrossSalesEGP = 0
+  let totalExpertNetProfitEGP = 0
+  let totalReferralSavedEGP = 0
+  for (const b of allExpertBookings) {
+    const fin = computeRealizedBookingFinancials({
+      booking: b,
+      fallbackServiceRates: b.serviceId ? srvRatesMap.get(b.serviceId.toString()) : undefined,
+    })
+    if (fin.isRealizedPaid) {
+      totalGrossSalesEGP = roundMoney(totalGrossSalesEGP + fin.retainedGrossSalesEGP)
+      totalExpertNetProfitEGP = roundMoney(totalExpertNetProfitEGP + fin.expertNetProfitEGP)
+      totalReferralSavedEGP = roundMoney(totalReferralSavedEGP + fin.referralSavedEGP)
+    }
+  }
 
   const avatarImage = expertDoc?.avatarUrl || expertDoc?.image || ''
   const displayName = expertDoc?.name || session.displayName
@@ -177,6 +199,51 @@ export default async function DashboardPage() {
           </Link>
         </div>
       )}
+
+      {/* Personal Referral Link Banner (30-Day Attribution Window) */}
+      <ReferralLinkBanner expertSlugOrId={expertDoc?.slug || expertObjId.toString()} />
+
+      {/* Sales & Net Profit Summary Row */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Link
+          href="/dashboard/analytics"
+          className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-2xs hover:border-[#14243b] transition"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
+            Total Gross Sales
+          </span>
+          <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#14243b]">
+            {totalGrossSalesEGP.toLocaleString('en-US')} EGP
+          </p>
+          <p className="mt-1 text-xs text-[#637084]">Realized paid bookings →</p>
+        </Link>
+
+        <Link
+          href="/dashboard/analytics"
+          className="rounded-3xl bg-[#14243b] p-5 text-white shadow-sm hover:bg-[#1c314f] transition"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
+            Your Net Profit
+          </span>
+          <p className="mt-2 text-2xl sm:text-3xl font-bold text-white">
+            {totalExpertNetProfitEGP.toLocaleString('en-US')} EGP
+          </p>
+          <p className="mt-1 text-xs text-white/75">After platform commission & refunds →</p>
+        </Link>
+
+        <Link
+          href="/dashboard/analytics"
+          className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-2xs hover:border-[#14243b] transition"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
+            Saved via Your Referral Link
+          </span>
+          <p className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-700">
+            {totalReferralSavedEGP.toLocaleString('en-US')} EGP
+          </p>
+          <p className="mt-1 text-xs text-[#637084]">View full sales & service report →</p>
+        </Link>
+      </div>
 
       {/* Metrics Row */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -435,12 +502,20 @@ export default async function DashboardPage() {
                         <span
                           className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${b.status === 'confirmed'
                               ? 'bg-emerald-100 text-emerald-800'
-                              : b.status === 'awaiting_verification'
+                              : b.status === 'awaiting_payment'
                                 ? 'bg-amber-100 text-amber-800'
-                                : 'bg-neutral-100 text-neutral-700'
+                                : b.status === 'awaiting_verification'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-neutral-100 text-neutral-700'
                             }`}
                         >
-                          {b.status}
+                          {b.status === 'awaiting_payment'
+                            ? 'Awaiting Payment'
+                            : b.status === 'awaiting_verification'
+                              ? 'Awaiting Verification'
+                              : b.status === 'confirmed'
+                                ? 'Confirmed'
+                                : b.status}
                         </span>
                       </td>
                       <td className="py-3">
