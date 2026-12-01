@@ -3,10 +3,15 @@ import { NextResponse } from 'next/server'
 import { ObjectId } from 'mongodb'
 import {
   getBookingsCollection,
+  getExpertsCollection,
   getPaymentProcessesCollection,
   getServicesCollection,
   toObjectId,
 } from '@/lib/db'
+import {
+  isValidExternalBookingSource,
+  roundMoney,
+} from '@/lib/services/commission'
 import { getSession } from '@/lib/auth/session'
 import {
   resolveExpertContact,
@@ -187,6 +192,177 @@ export async function GET(request: Request) {
   } catch (error: any) {
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to fetch bookings' },
+      { status: 500 },
+    )
+  }
+}
+
+// POST: Log an external / off-platform session (0% Bok Bok fee; 100% counted in expert's analytics)
+export async function POST(request: Request) {
+  try {
+    const auth = await resolveAuth(request)
+    if (auth.error || !auth.session) {
+      return NextResponse.json(
+        { success: false, error: auth.error || 'Unauthorized' },
+        { status: auth.status },
+      )
+    }
+
+    const body = await request.json()
+    const targetExpertId =
+      auth.expertId ||
+      (auth.session.role === 'admin' && body.expertId && ObjectId.isValid(body.expertId)
+        ? toObjectId(body.expertId)
+        : null)
+
+    if (!targetExpertId) {
+      return NextResponse.json(
+        { success: false, error: 'An expert profile is required to log an external session.' },
+        { status: 400 },
+      )
+    }
+
+    const clientName = String(body.clientName || '').trim()
+    const clientEmail = String(body.clientEmail || '').trim().toLowerCase()
+    const clientPhone = String(body.clientPhone || '').trim()
+    const date = String(body.date || '').trim()
+    const time = String(body.time || '').trim()
+    const durationMinutes = Math.min(Math.max(Number(body.durationMinutes) || 45, 10), 480)
+    const amount = Number(body.amount)
+    const currency = String(body.currency || 'EGP').trim().toUpperCase() || 'EGP'
+    const externalSource = body.externalSource
+    const externalSourceLabel = String(body.externalSourceLabel || '').trim().slice(0, 80)
+    const notes = String(body.notes || '').trim().slice(0, 500)
+    const deliveryMode = body.deliveryMode === 'IN_PERSON' ? 'IN_PERSON' : 'ONLINE'
+
+    if (!clientName) {
+      return NextResponse.json(
+        { success: false, error: 'Client name is required.' },
+        { status: 400 },
+      )
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+      return NextResponse.json(
+        { success: false, error: 'Valid date (YYYY-MM-DD) and time (HH:mm) are required.' },
+        { status: 400 },
+      )
+    }
+    if (!Number.isFinite(amount) || amount < 0) {
+      return NextResponse.json(
+        { success: false, error: 'Amount must be a valid non-negative number.' },
+        { status: 400 },
+      )
+    }
+    if (!isValidExternalBookingSource(externalSource)) {
+      return NextResponse.json(
+        { success: false, error: 'Please select where this session was booked from.' },
+        { status: 400 },
+      )
+    }
+
+    const [bookingsCol, servicesCol, expertsCol] = await Promise.all([
+      getBookingsCollection(),
+      getServicesCollection(),
+      getExpertsCollection(),
+    ])
+
+    const expertDoc = await expertsCol.findOne({ _id: targetExpertId })
+    let serviceObjId: ObjectId | undefined = undefined
+    let serviceTitle = {
+      en: String(body.serviceTitle || '').trim() || 'External Session',
+      ar: String(body.serviceTitle || '').trim() || 'جلسة خارجية',
+    }
+
+    if (body.serviceId && ObjectId.isValid(body.serviceId)) {
+      const srv = await servicesCol.findOne({
+        _id: toObjectId(body.serviceId),
+        expertId: targetExpertId,
+      })
+      if (srv) {
+        serviceObjId = srv._id
+        serviceTitle = {
+          en: srv.title?.en || srv.title?.ar || serviceTitle.en,
+          ar: srv.title?.ar || srv.title?.en || serviceTitle.ar,
+        }
+      }
+    }
+
+    const now = new Date()
+    const timezone = 'Africa/Cairo'
+    const bounds = computeSessionBounds(date, time, durationMinutes, timezone)
+    const reference = `EXT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
+    const roundedAmount = roundMoney(amount)
+    const exchangeRate =
+      currency !== 'EGP' && Number(body.exchangeRate) > 0 ? Number(body.exchangeRate) : 1
+    const grossAmountEGP = roundMoney(roundedAmount * exchangeRate)
+
+    const newBooking: any = {
+      reference,
+      expertId: targetExpertId,
+      expertSlug: expertDoc?.slug || '',
+      ...(serviceObjId ? { serviceId: serviceObjId } : {}),
+      serviceTitle,
+      bookingType: 'APPOINTMENT',
+      clientName,
+      clientEmail,
+      ...(clientPhone ? { clientPhone } : {}),
+      date,
+      time,
+      durationMinutes,
+      amount: roundedAmount,
+      currency,
+      chargedAmountEGP: grossAmountEGP,
+      exchangeRate,
+      status: 'confirmed',
+      deliveryMode,
+      timezone,
+      sessionStartAt: bounds.sessionStartAt,
+      sessionEndAt: bounds.sessionEndAt,
+      paymentMethod: 'external',
+      isExternalBooking: true,
+      externalSource,
+      ...(externalSourceLabel ? { externalSourceLabel } : {}),
+      paymentStatus: 'verified',
+      acquisitionSource: 'expert_referral',
+      commission: {
+        acquisitionSource: 'expert_referral',
+        appliedPercent: 0,
+        expertReferralPercent: 0,
+        platformPercent: 0,
+        grossAmount: roundedAmount,
+        platformFeeAmount: 0,
+        expertNetAmount: roundedAmount,
+        referralSavingsAmount: 0,
+        currency,
+        grossAmountEGP,
+        platformFeeAmountEGP: 0,
+        expertNetAmountEGP: grossAmountEGP,
+        referralSavingsAmountEGP: 0,
+        computedAt: now.toISOString(),
+      },
+      ...(notes ? { adminNotes: notes } : {}),
+      verifiedBy: new ObjectId(auth.session.userId),
+      verifiedAt: now,
+      processedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    const inserted = await bookingsCol.insertOne(newBooking)
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...newBooking,
+        _id: inserted.insertedId.toString(),
+        expertId: targetExpertId.toString(),
+        serviceId: serviceObjId?.toString() || '',
+      },
+      message: 'External session logged successfully (0% platform fee).',
+    })
+  } catch (error: any) {
+    return NextResponse.json(
+      { success: false, error: error.message || 'Failed to log external session.' },
       { status: 500 },
     )
   }

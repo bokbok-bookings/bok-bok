@@ -2,7 +2,7 @@
  * Migration Script: Per-Service Dual Commission Rates & Attribution Index
  *
  * 1. Backfills all existing services lacking `commissionRates` with the launch defaults:
- *    { expertReferralPercent: 0, platformPercent: 10 }
+ *    { expertReferralPercent: 10, platformPercent: 20 }
  * 2. Ensures index on `bookings.acquisitionSource`.
  */
 
@@ -28,8 +28,8 @@ if (!uri) {
 }
 
 const DEFAULT_COMMISSION_RATES = {
-  expertReferralPercent: 0,
-  platformPercent: 10,
+  expertReferralPercent: 10,
+  platformPercent: 20,
 }
 
 async function migrate() {
@@ -69,7 +69,7 @@ async function migrate() {
       )
       updatedCount++
     }
-    console.log(`Migrated ${updatedCount} service(s) to { expertReferralPercent: 0, platformPercent: 10 }.`)
+    console.log(`Migrated ${updatedCount} service(s) to { expertReferralPercent: 10, platformPercent: 20 }.`)
 
     await bookingsCol.createIndex({ acquisitionSource: 1 })
     console.log('Verified index on bookings (acquisitionSource).')

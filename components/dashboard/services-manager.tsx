@@ -1090,10 +1090,9 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 <label className="block text-xs font-bold text-[#101F49] mb-1.5">
                   Offering Format *
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {[
                     { id: 'CONSULTATION', label: 'Consultation / استشارة', hint: '1-on-1 advisory or review' },
-                    { id: 'WORKSHOP', label: 'Workshop / ورشة عمل', hint: 'Interactive group cohort' },
                     { id: 'WEBINAR', label: 'Webinar / ندوة مباشرة', hint: 'Live online masterclass' },
                   ].map((t) => (
                     <button

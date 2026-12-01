@@ -2,7 +2,12 @@
 
 import React, { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { Video } from 'lucide-react'
+import { Video, Plus } from 'lucide-react'
+import {
+  EXTERNAL_BOOKING_SOURCE_OPTIONS,
+  getExternalSourceLabel,
+  type ExternalBookingSource,
+} from '@/lib/services/commission'
 
 export interface BookingDocItem {
   _id: string
@@ -36,6 +41,9 @@ export interface BookingDocItem {
   deliveryMode?: string
   location?: { city: string; address: string; addressDescription?: string; googleMapsUrl?: string }
   paymentMethod?: string
+  isExternalBooking?: boolean
+  externalSource?: string
+  externalSourceLabel?: string
   paymentStatus?: string
   paymentReceiptUrl?: string
   intakeAnswers?: Array<{ questionId?: string; question: string; type: 'string' | 'pdf' | 'image'; answer: string }>
@@ -108,10 +116,32 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
     'awaiting_verification' | 'confirmed' | 'refund_requests' | 'events' | 'all'
   >('awaiting_verification')
   const [selectedReceipt, setSelectedReceipt] = useState<BookingDocItem | null>(null)
+  // Refund processing modal (Admin)
   const [refundModalBooking, setRefundModalBooking] = useState<BookingDocItem | null>(null)
   const [refundReference, setRefundReference] = useState('')
   const [refundAdminNotes, setRefundAdminNotes] = useState('')
   const [processingRefund, setProcessingRefund] = useState(false)
+
+  // Log External / Off-Platform Session Modal (0% Bok Bok fee)
+  const [showExternalModal, setShowExternalModal] = useState(false)
+  const [savingExternal, setSavingExternal] = useState(false)
+  const [expertServices, setExpertServices] = useState<
+    Array<{ _id: string; title?: { en: string; ar: string }; durationMinutes?: number; price?: number; currency?: string }>
+  >([])
+  const [extSource, setExtSource] = useState<ExternalBookingSource>('whatsapp')
+  const [extCustomSource, setExtCustomSource] = useState('')
+  const [extServiceId, setExtServiceId] = useState('')
+  const [extServiceTitle, setExtServiceTitle] = useState('')
+  const [extClientName, setExtClientName] = useState('')
+  const [extClientPhone, setExtClientPhone] = useState('')
+  const [extClientEmail, setExtClientEmail] = useState('')
+  const [extDate, setExtDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [extTime, setExtTime] = useState('14:00')
+  const [extDuration, setExtDuration] = useState('45')
+  const [extAmount, setExtAmount] = useState('')
+  const [extCurrency, setExtCurrency] = useState('EGP')
+  const [extDeliveryMode, setExtDeliveryMode] = useState<'ONLINE' | 'IN_PERSON'>('ONLINE')
+  const [extNotes, setExtNotes] = useState('')
 
   // Decline / Cancel modal
   const [actionModal, setActionModal] = useState<{
@@ -717,8 +747,36 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
           </p>
         </div>
 
-        {/* Status Filter Buttons */}
-        <div className="flex gap-1.5 rounded-2xl bg-[#F8FAFC] p-1 border border-[#E2E8F0]">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {(!isAdmin || Boolean(expertId)) && (
+            <button
+              type="button"
+              onClick={async () => {
+                setShowExternalModal(true)
+                if (expertServices.length === 0) {
+                  try {
+                    const sUrl = expertId
+                      ? `/api/dashboard/services?expertId=${expertId}`
+                      : '/api/dashboard/services'
+                    const res = await fetch(sUrl)
+                    const json = await res.json()
+                    if (json.success && Array.isArray(json.data)) {
+                      setExpertServices(json.data)
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-accent hover:bg-accent-hover px-4 py-2 text-xs font-bold text-[#14243b] shadow-xs transition cursor-pointer"
+            >
+              <Plus size={14} />
+              <span>Log External Session</span>
+            </button>
+          )}
+
+          {/* Status Filter Buttons */}
+          <div className="flex gap-1.5 rounded-2xl bg-[#F8FAFC] p-1 border border-[#E2E8F0]">
           <button
             type="button"
             onClick={() => setStatusFilter('awaiting_verification')}
@@ -771,6 +829,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
           >
             All Bookings
           </button>
+          </div>
         </div>
       </div>
 
@@ -1022,7 +1081,20 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                     </td>
                     <td className="py-3.5 px-4 font-bold text-[#14243b]">
                       <div>{b.amount ? `${b.amount} ${b.currency || 'EGP'}` : '—'}</div>
-                      {b.amount && b.amount > 0 ? (
+                      {b.isExternalBooking || b.paymentMethod === 'external' ? (
+                        <div className="mt-1 space-y-0.5">
+                          <span className="inline-block rounded-md px-1.5 py-0.5 text-[9px] font-bold bg-secondary border border-accent/40 text-[#14243b]">
+                            External · {getExternalSourceLabel(b.externalSource, b.externalSourceLabel, 'en')} (0% Fee)
+                          </span>
+                          {b.commission && (
+                            <p className="text-[10px] font-semibold text-[#637084]">
+                              {isAdmin
+                                ? `Fee: 0 EGP · Expert Net: ${b.commission.expertNetAmountEGP} EGP`
+                                : `Your Net: ${b.commission.expertNetAmount} ${b.commission.currency}`}
+                            </p>
+                          )}
+                        </div>
+                      ) : b.amount && b.amount > 0 ? (
                         <div className="mt-1 space-y-0.5">
                           <span
                             className={`inline-block rounded-md px-1.5 py-0.5 text-[9px] font-bold ${
@@ -1032,8 +1104,8 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                             }`}
                           >
                             {(b.commission?.acquisitionSource || b.acquisitionSource) === 'expert_referral'
-                              ? `Direct Link (${b.commission?.appliedPercent ?? 0}%)`
-                              : `Marketplace (${b.commission?.appliedPercent ?? 10}%)`}
+                              ? `Direct Link (${b.commission?.appliedPercent ?? 10}%)`
+                              : `Marketplace (${b.commission?.appliedPercent ?? 20}%)`}
                           </span>
                           {b.commission && (
                             <p className="text-[10px] font-semibold text-[#637084]">
@@ -2144,6 +2216,304 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 className="rounded-full bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition disabled:opacity-50"
               >
                 {processingRefund ? 'Processing...' : 'Mark Refund Sent & Notify Client'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: Log External / Off-Platform Session (0% Bok Bok Fee) */}
+      {showExternalModal && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setSavingExternal(true)
+              setFeedback(null)
+              try {
+                const res = await fetch('/api/dashboard/bookings', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    ...(expertId ? { expertId } : {}),
+                    clientName: extClientName.trim(),
+                    clientEmail: extClientEmail.trim(),
+                    clientPhone: extClientPhone.trim(),
+                    serviceId: extServiceId || undefined,
+                    serviceTitle: extServiceTitle.trim() || undefined,
+                    date: extDate,
+                    time: extTime,
+                    durationMinutes: Number(extDuration) || 45,
+                    amount: Number(extAmount) || 0,
+                    currency: extCurrency,
+                    deliveryMode: extDeliveryMode,
+                    externalSource: extSource,
+                    externalSourceLabel: extCustomSource.trim() || undefined,
+                    notes: extNotes.trim() || undefined,
+                  }),
+                })
+                const json = await res.json()
+                if (json.success) {
+                  setShowExternalModal(false)
+                  setExtClientName('')
+                  setExtClientEmail('')
+                  setExtClientPhone('')
+                  setExtServiceId('')
+                  setExtServiceTitle('')
+                  setExtAmount('')
+                  setExtCustomSource('')
+                  setExtNotes('')
+                  setStatusFilter('confirmed')
+                  setFeedback({
+                    type: 'success',
+                    text: 'External session logged! 100% reflected in your analytics (0% platform fee).',
+                  })
+                  await loadBookings()
+                } else {
+                  setFeedback({
+                    type: 'error',
+                    text: json.error || 'Failed to log external session.',
+                  })
+                }
+              } catch {
+                setFeedback({
+                  type: 'error',
+                  text: 'Network error while logging external session.',
+                })
+              } finally {
+                setSavingExternal(false)
+              }
+            }}
+            className="w-full max-w-lg rounded-3xl bg-white p-6 text-[#14243b] shadow-2xl space-y-4 my-auto"
+          >
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#14243b]">
+                  Log External Session
+                </h3>
+                <p className="text-[11px] text-[#637084]">
+                  Record a session booked outside Bok Bok to track all your earnings in one place.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExternalModal(false)}
+                className="size-7 rounded-full bg-[#F1F5F9] text-xs font-bold text-[#637084] hover:bg-[#E2E8F0]"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-[11px] font-semibold text-emerald-900">
+              0% Bok Bok commission — 100% of this session counts toward your personal analytics and net profit.
+            </div>
+
+            {/* Booking Source Selector */}
+            <div>
+              <label className="block text-xs font-bold text-[#14243b] mb-1.5">
+                Where was this session booked from? *
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {EXTERNAL_BOOKING_SOURCE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setExtSource(opt.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-[11px] font-bold transition text-center cursor-pointer ${
+                      extSource === opt.id
+                        ? 'border-[#14243b] bg-[#14243b] text-white'
+                        : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#14243b] hover:border-[#14243b]'
+                    }`}
+                  >
+                    {opt.labelEn}
+                  </button>
+                ))}
+              </div>
+              {(extSource === 'other' || extSource === 'other_platform') && (
+                <input
+                  type="text"
+                  value={extCustomSource}
+                  onChange={(e) => setExtCustomSource(e.target.value)}
+                  placeholder="Specify platform or source name (e.g. Calendly, Upwork, Friend)..."
+                  className="mt-2 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              )}
+            </div>
+
+            {/* Service Selection (Optional) */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">
+                  Link to Service (Optional)
+                </label>
+                <select
+                  value={extServiceId}
+                  onChange={(e) => {
+                    const id = e.target.value
+                    setExtServiceId(id)
+                    const match = expertServices.find((s) => s._id === id)
+                    if (match) {
+                      setExtServiceTitle(match.title?.en || match.title?.ar || '')
+                      if (match.durationMinutes) setExtDuration(String(match.durationMinutes))
+                      if (typeof match.price === 'number') setExtAmount(String(match.price))
+                      if (match.currency) setExtCurrency(match.currency)
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                >
+                  <option value="">Custom session title...</option>
+                  {expertServices.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.title?.en || s.title?.ar || 'Service'} ({s.price ?? 0} {s.currency || 'EGP'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">
+                  Session Title
+                </label>
+                <input
+                  type="text"
+                  value={extServiceTitle}
+                  onChange={(e) => setExtServiceTitle(e.target.value)}
+                  placeholder="e.g. 1-on-1 Strategy Call"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              </div>
+            </div>
+
+            {/* Client Details */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">
+                  Client Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={extClientName}
+                  onChange={(e) => setExtClientName(e.target.value)}
+                  placeholder="Full name"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">
+                  Client Phone (Optional)
+                </label>
+                <input
+                  type="tel"
+                  value={extClientPhone}
+                  onChange={(e) => setExtClientPhone(e.target.value)}
+                  placeholder="01xxxxxxxxx"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              </div>
+            </div>
+
+            {/* Date, Time & Duration */}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={extDate}
+                  onChange={(e) => setExtDate(e.target.value)}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">Time *</label>
+                <input
+                  type="time"
+                  required
+                  value={extTime}
+                  onChange={(e) => setExtTime(e.target.value)}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">Duration (min)</label>
+                <input
+                  type="number"
+                  min={10}
+                  max={480}
+                  value={extDuration}
+                  onChange={(e) => setExtDuration(e.target.value)}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              </div>
+            </div>
+
+            {/* Amount, Currency & Mode */}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">Amount Paid *</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  step="0.01"
+                  value={extAmount}
+                  onChange={(e) => setExtAmount(e.target.value)}
+                  placeholder="e.g. 500"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">Currency</label>
+                <select
+                  value={extCurrency}
+                  onChange={(e) => setExtCurrency(e.target.value)}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                >
+                  <option value="EGP">EGP</option>
+                  <option value="USD">USD</option>
+                  <option value="SAR">SAR</option>
+                  <option value="AED">AED</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">Format</label>
+                <select
+                  value={extDeliveryMode}
+                  onChange={(e) => setExtDeliveryMode(e.target.value as 'ONLINE' | 'IN_PERSON')}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+                >
+                  <option value="ONLINE">Online</option>
+                  <option value="IN_PERSON">In-Person</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#14243b] mb-1">Notes (Optional)</label>
+              <input
+                type="text"
+                value={extNotes}
+                onChange={(e) => setExtNotes(e.target.value)}
+                placeholder="Optional note for your personal records..."
+                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[#E2E8F0] pt-4">
+              <button
+                type="button"
+                onClick={() => setShowExternalModal(false)}
+                disabled={savingExternal}
+                className="rounded-full px-4 py-2 text-xs font-bold text-[#637084] hover:bg-[#F1F5F9]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingExternal}
+                className="rounded-full bg-[#14243b] px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer"
+              >
+                {savingExternal ? 'Saving...' : 'Save External Session'}
               </button>
             </div>
           </form>

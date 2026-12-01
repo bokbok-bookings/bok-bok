@@ -5,8 +5,8 @@
  * executed directly in unit tests as well as server routes and client UIs.
  */
 
-export const DEFAULT_EXPERT_REFERRAL_PERCENT = 0
-export const DEFAULT_PLATFORM_PERCENT = 10
+export const DEFAULT_EXPERT_REFERRAL_PERCENT = 10
+export const DEFAULT_PLATFORM_PERCENT = 20
 export const ATTRIBUTION_WINDOW_DAYS = 30
 export const ATTRIBUTION_WINDOW_MS = ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60 * 1000
 export const ATTRIBUTION_COOKIE_NAME = 'bok_refs'
@@ -74,7 +74,7 @@ export function isValidCommissionPercent(val: unknown): boolean {
 
 /**
  * Returns clean, normalized per-service commission percentages.
- * Falls back to 0% (expert referral) and 10% (platform marketplace).
+ * Falls back to 10% (expert referral) and 20% (platform marketplace).
  */
 export function normalizeCommissionRates(
   raw?: Partial<ServiceCommissionRates> | null,
@@ -314,14 +314,60 @@ export function createBookingCommissionSnapshot(params: {
   }
 }
 
+export type ExternalBookingSource =
+  | 'whatsapp'
+  | 'instagram'
+  | 'linkedin'
+  | 'phone'
+  | 'direct_referral'
+  | 'other_platform'
+  | 'in_person'
+  | 'other'
+
+export const EXTERNAL_BOOKING_SOURCE_OPTIONS: ReadonlyArray<{
+  id: ExternalBookingSource
+  labelEn: string
+  labelAr: string
+}> = [
+  { id: 'whatsapp', labelEn: 'WhatsApp', labelAr: 'واتساب' },
+  { id: 'instagram', labelEn: 'Instagram', labelAr: 'إنستجرام' },
+  { id: 'linkedin', labelEn: 'LinkedIn', labelAr: 'لينكدإن' },
+  { id: 'phone', labelEn: 'Phone Call', labelAr: 'مكالمة هاتفية' },
+  { id: 'direct_referral', labelEn: 'Direct / Word of Mouth', labelAr: 'توصية مباشرة' },
+  { id: 'other_platform', labelEn: 'Other Platform', labelAr: 'منصة أخرى' },
+  { id: 'in_person', labelEn: 'Walk-in / In-Person', labelAr: 'حجز حضوري مباشر' },
+  { id: 'other', labelEn: 'Other', labelAr: 'أخرى' },
+]
+
+export function isValidExternalBookingSource(val: unknown): val is ExternalBookingSource {
+  return (
+    typeof val === 'string' &&
+    EXTERNAL_BOOKING_SOURCE_OPTIONS.some((opt) => opt.id === val)
+  )
+}
+
+export function getExternalSourceLabel(
+  source?: string | null,
+  customLabel?: string | null,
+  locale: 'en' | 'ar' = 'en',
+): string {
+  const trimmedCustom = (customLabel || '').trim()
+  if (trimmedCustom) return trimmedCustom
+  const match = EXTERNAL_BOOKING_SOURCE_OPTIONS.find((opt) => opt.id === source)
+  if (!match) return locale === 'ar' ? 'خارج المنصة' : 'External'
+  return locale === 'ar' ? match.labelAr : match.labelEn
+}
+
 /**
- * Computes realized (refund-adjusted) sales, Bok Bok net profit, and expert net profit in EGP
- * for any booking (including legacy bookings that predate `booking.commission`).
+ * Computes realized financial values for a booking (used in Analytics).
  */
 export function computeRealizedBookingFinancials(params: {
   booking: {
     status?: string
     paymentStatus?: string
+    paymentMethod?: string
+    isExternalBooking?: boolean
+    externalSource?: string
     amount?: number
     currency?: string
     chargedAmountEGP?: number
@@ -339,6 +385,7 @@ export function computeRealizedBookingFinancials(params: {
   isRealizedPaid: boolean
   isPendingPipeline: boolean
   isRefundedOrPartiallyRefunded: boolean
+  isExternalBooking: boolean
   acquisitionSource: AcquisitionSource
   appliedPercent: number
   originalGrossEGP: number
@@ -351,6 +398,7 @@ export function computeRealizedBookingFinancials(params: {
   const b = params.booking
   const status = String(b.status || '')
   const paymentStatus = String(b.paymentStatus || '')
+  const isExternalBooking = Boolean(b.isExternalBooking) || b.paymentMethod === 'external'
 
   // Determine gross EGP before refunds
   let originalGrossEGP = 0
@@ -372,8 +420,9 @@ export function computeRealizedBookingFinancials(params: {
       : 'platform'
 
   const fallbackRates = normalizeCommissionRates(params.fallbackServiceRates)
-  const appliedPercent =
-    typeof b.commission?.appliedPercent === 'number'
+  const appliedPercent = isExternalBooking
+    ? 0
+    : typeof b.commission?.appliedPercent === 'number'
       ? b.commission.appliedPercent
       : acquisitionSource === 'expert_referral'
         ? fallbackRates.expertReferralPercent
@@ -397,6 +446,7 @@ export function computeRealizedBookingFinancials(params: {
       isRealizedPaid: false,
       isPendingPipeline: isPendingPipeline && originalGrossEGP > 0,
       isRefundedOrPartiallyRefunded: false,
+      isExternalBooking,
       acquisitionSource,
       appliedPercent,
       originalGrossEGP,
@@ -422,14 +472,16 @@ export function computeRealizedBookingFinancials(params: {
   const retainedRatio = (100 - refundPct) / 100
   const retainedGrossSalesEGP = roundMoney(originalGrossEGP * retainedRatio)
   const refundedAmountEGP = roundMoney(originalGrossEGP - retainedGrossSalesEGP)
-  const bokBokNetProfitEGP = roundMoney((retainedGrossSalesEGP * appliedPercent) / 100)
+  const bokBokNetProfitEGP = isExternalBooking
+    ? 0
+    : roundMoney((retainedGrossSalesEGP * appliedPercent) / 100)
   const expertNetProfitEGP = roundMoney(Math.max(0, retainedGrossSalesEGP - bokBokNetProfitEGP))
 
   const hypotheticalMarketplaceFeeEGP = roundMoney(
     (retainedGrossSalesEGP * platformPercent) / 100,
   )
   const referralSavedEGP =
-    acquisitionSource === 'expert_referral'
+    !isExternalBooking && acquisitionSource === 'expert_referral'
       ? roundMoney(Math.max(0, hypotheticalMarketplaceFeeEGP - bokBokNetProfitEGP))
       : 0
 
@@ -437,6 +489,7 @@ export function computeRealizedBookingFinancials(params: {
     isRealizedPaid: retainedGrossSalesEGP > 0,
     isPendingPipeline: false,
     isRefundedOrPartiallyRefunded: refundPct > 0,
+    isExternalBooking,
     acquisitionSource,
     appliedPercent,
     originalGrossEGP,

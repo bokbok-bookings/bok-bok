@@ -117,8 +117,8 @@ export default function AdminServicesPage() {
     const existing = commissionDrafts[srv._id]
     if (existing) return existing
     return {
-      expertReferralPercent: String(srv.commissionRates?.expertReferralPercent ?? 0),
-      platformPercent: String(srv.commissionRates?.platformPercent ?? 10),
+      expertReferralPercent: String(srv.commissionRates?.expertReferralPercent ?? 10),
+      platformPercent: String(srv.commissionRates?.platformPercent ?? 20),
     }
   }
 

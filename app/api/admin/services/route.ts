@@ -308,8 +308,8 @@ export async function PATCH(request: Request) {
       }
 
       const nextRates = {
-        expertReferralPercent: clampPercent(body.expertReferralPercent, 0),
-        platformPercent: clampPercent(body.platformPercent, 10),
+        expertReferralPercent: clampPercent(body.expertReferralPercent, 10),
+        platformPercent: clampPercent(body.platformPercent, 20),
         updatedAt: new Date(),
         updatedBy: auth.session.email || auth.session.userId,
       }

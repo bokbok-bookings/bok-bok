@@ -509,6 +509,16 @@ export interface BookingIntakeAnswer {
   answer: string
 }
 
+export type ExternalBookingSource =
+  | 'whatsapp'
+  | 'instagram'
+  | 'linkedin'
+  | 'phone'
+  | 'direct_referral'
+  | 'other_platform'
+  | 'in_person'
+  | 'other'
+
 export interface BookingDoc {
   _id?: ObjectId
   id?: string
@@ -538,7 +548,10 @@ export interface BookingDoc {
   timezone?: string
   sessionStartAt?: Date
   sessionEndAt?: Date
-  paymentMethod?: 'instapay' | 'kashier'
+  paymentMethod?: 'instapay' | 'kashier' | 'external'
+  isExternalBooking?: boolean
+  externalSource?: ExternalBookingSource
+  externalSourceLabel?: string
   paymentStatus?: PaymentStatus
   paymentReceiptUrl?: string
   paymentReceiptPublicId?: string

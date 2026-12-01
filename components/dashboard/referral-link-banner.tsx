@@ -31,7 +31,7 @@ export function ReferralLinkBanner({
             Your Personal Referral Link
           </span>
           <span className="rounded-full bg-[#14243b] px-2.5 py-0.5 text-[10px] font-bold text-accent">
-            30-Day Window · 0% Default Fee
+            30-Day Window · 10% Default Fee (vs. 20% Platform)
           </span>
         </div>
         <p className="text-[11px] text-[#637084] leading-relaxed max-w-2xl">

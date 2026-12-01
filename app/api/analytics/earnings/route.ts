@@ -9,6 +9,7 @@ import {
 import { getSession } from '@/lib/auth/session'
 import {
   computeRealizedBookingFinancials,
+  getExternalSourceLabel,
   normalizeCommissionRates,
   roundMoney,
 } from '@/lib/services/commission'
@@ -125,6 +126,16 @@ export async function GET(request: Request) {
         expertNetProfitEGP: 0,
         referralSavedEGP: 0,
       },
+      external: {
+        bookingsCount: 0,
+        grossSalesEGP: 0,
+        bokBokNetProfitEGP: 0,
+        expertNetProfitEGP: 0,
+        byChannel: {} as Record<
+          string,
+          { source: string; label: string; bookingsCount: number; grossSalesEGP: number }
+        >,
+      },
     }
 
     interface ServiceAcc {
@@ -229,7 +240,29 @@ export async function GET(request: Request) {
       expertNetProfitEGP = roundMoney(expertNetProfitEGP + fin.expertNetProfitEGP)
       totalReferralSavedEGP = roundMoney(totalReferralSavedEGP + fin.referralSavedEGP)
 
-      if (fin.acquisitionSource === 'expert_referral') {
+      if (fin.isExternalBooking) {
+        sourceSplit.external.bookingsCount++
+        sourceSplit.external.grossSalesEGP = roundMoney(
+          sourceSplit.external.grossSalesEGP + fin.retainedGrossSalesEGP,
+        )
+        sourceSplit.external.bokBokNetProfitEGP = 0
+        sourceSplit.external.expertNetProfitEGP = roundMoney(
+          sourceSplit.external.expertNetProfitEGP + fin.expertNetProfitEGP,
+        )
+        const channelKey = b.externalSource || 'other'
+        const channelLabel = getExternalSourceLabel(b.externalSource, b.externalSourceLabel, 'en')
+        const existingChannel = sourceSplit.external.byChannel[channelKey] || {
+          source: channelKey,
+          label: channelLabel,
+          bookingsCount: 0,
+          grossSalesEGP: 0,
+        }
+        existingChannel.bookingsCount++
+        existingChannel.grossSalesEGP = roundMoney(
+          existingChannel.grossSalesEGP + fin.retainedGrossSalesEGP,
+        )
+        sourceSplit.external.byChannel[channelKey] = existingChannel
+      } else if (fin.acquisitionSource === 'expert_referral') {
         sourceSplit.expert_referral.bookingsCount++
         sourceSplit.expert_referral.grossSalesEGP = roundMoney(
           sourceSplit.expert_referral.grossSalesEGP + fin.retainedGrossSalesEGP,
@@ -280,10 +313,12 @@ export async function GET(request: Request) {
         serviceStatsMap.set(srvIdStr, srvEntry)
       }
       srvEntry.paidBookingsCount++
-      if (fin.acquisitionSource === 'expert_referral') {
-        srvEntry.referralBookingsCount++
-      } else {
-        srvEntry.marketplaceBookingsCount++
+      if (!fin.isExternalBooking) {
+        if (fin.acquisitionSource === 'expert_referral') {
+          srvEntry.referralBookingsCount++
+        } else {
+          srvEntry.marketplaceBookingsCount++
+        }
       }
       srvEntry.grossSalesEGP = roundMoney(srvEntry.grossSalesEGP + fin.retainedGrossSalesEGP)
       srvEntry.bokBokNetProfitEGP = roundMoney(
@@ -312,10 +347,12 @@ export async function GET(request: Request) {
           expertStatsMap.set(expIdStr, expEntry)
         }
         expEntry.paidBookingsCount++
-        if (fin.acquisitionSource === 'expert_referral') {
-          expEntry.referralBookingsCount++
-        } else {
-          expEntry.marketplaceBookingsCount++
+        if (!fin.isExternalBooking) {
+          if (fin.acquisitionSource === 'expert_referral') {
+            expEntry.referralBookingsCount++
+          } else {
+            expEntry.marketplaceBookingsCount++
+          }
         }
         expEntry.grossSalesEGP = roundMoney(expEntry.grossSalesEGP + fin.retainedGrossSalesEGP)
         expEntry.bokBokNetProfitEGP = roundMoney(

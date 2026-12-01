@@ -212,8 +212,8 @@ export function EarningsAnalyticsView({
             </p>
             <p className="text-[11px] text-[#637084] leading-relaxed max-w-2xl">
               {isAr
-                ? 'أي عميل يزور ملفك أو خدماتك عبر رابط الإحالة الخاص بك ويحجز خلال 30 يوماً يُحتسب تلقائياً كإحالة مباشرة منك (0% عمولة افتراضياً).'
-                : 'Clients who open your profile or service using your ?ref= link are attributed to you for 30 days—even if they come back later—unlocking your direct referral commission rate (0% by default).'}
+                ? 'أي عميل يزور ملفك أو خدماتك عبر رابط الإحالة الخاص بك ويحجز خلال 30 يوماً يُحتسب تلقائياً كإحالة مباشرة منك (10% عمولة افتراضياً مقابل 20% لاكتشاف المنصة).'
+                : 'Clients who open your profile or service using your ?ref= link are attributed to you for 30 days—even if they come back later—unlocking your direct referral commission rate (10% by default vs. 20% platform discovery).'}
             </p>
           </div>
           <button
@@ -424,6 +424,47 @@ export function EarningsAnalyticsView({
                     : `Your Net Profit: ${formatEGP(split.platform.expertNetProfitEGP)}`}
               </p>
             </div>
+
+            {split.external && (split.external.bookingsCount > 0 || mode === 'expert') && (
+              <div className="sm:col-span-2 rounded-xl border border-accent/40 bg-secondary/40 p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#14243b]">
+                    {isAr
+                      ? 'جلسات خارجية مسجلة (0% عمولة بوك بوك)'
+                      : 'External Sessions Logged (0% Bok Bok Fee)'}
+                  </span>
+                  <span className="rounded-full bg-white border border-[#E2E8F0] px-2.5 py-0.5 text-[10px] font-bold text-[#14243b]">
+                    {split.external.bookingsCount} {isAr ? 'جلسة' : 'sessions'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-lg font-bold text-[#14243b]">
+                    {formatEGP(split.external.grossSalesEGP, isAr)}
+                  </p>
+                  <p className="text-[11px] text-[#637084]">
+                    {mode === 'admin'
+                      ? `Bok Bok Net: ${formatEGP(0)} · Expert Net: ${formatEGP(split.external.expertNetProfitEGP)}`
+                      : isAr
+                        ? `صافي ربحك 100%: ${formatEGP(split.external.expertNetProfitEGP, true)}`
+                        : `100% Your Net Profit: ${formatEGP(split.external.expertNetProfitEGP)}`}
+                  </p>
+                </div>
+                {split.external.byChannel && Object.keys(split.external.byChannel).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {Object.values(split.external.byChannel).map((ch: any) => (
+                      <span
+                        key={ch.source}
+                        className="inline-flex items-center gap-1 rounded-full bg-white border border-[#E2E8F0] px-2.5 py-0.5 text-[10px] font-semibold text-[#14243b]"
+                      >
+                        <span>{ch.label}:</span>
+                        <strong>{ch.bookingsCount}</strong>
+                        <span className="text-[#637084]">({formatEGP(ch.grossSalesEGP, isAr)})</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

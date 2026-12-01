@@ -15,12 +15,12 @@ import {
   buildExpertReferralUrl,
 } from '../lib/services/commission'
 
-test('Commission Rates: defaults to 0% expert referral and 10% platform marketplace', () => {
-  assert.equal(DEFAULT_EXPERT_REFERRAL_PERCENT, 0)
-  assert.equal(DEFAULT_PLATFORM_PERCENT, 10)
+test('Commission Rates: defaults to 10% expert referral and 20% platform marketplace', () => {
+  assert.equal(DEFAULT_EXPERT_REFERRAL_PERCENT, 10)
+  assert.equal(DEFAULT_PLATFORM_PERCENT, 20)
 
   const def = normalizeCommissionRates(null)
-  assert.deepEqual(def, { expertReferralPercent: 0, platformPercent: 10 })
+  assert.deepEqual(def, { expertReferralPercent: 10, platformPercent: 20 })
 
   const custom = normalizeCommissionRates({ expertReferralPercent: 5, platformPercent: 18.5 })
   assert.equal(custom.expertReferralPercent, 5)
@@ -96,7 +96,7 @@ test('Attribution Anti-Gaming: first-touch organic visit blocks late ?ref= re-ta
 })
 
 test('Immutable Booking Commission Snapshot & Referral Savings', () => {
-  // 1. Expert referral with default 0% / 10% on 1,000 EGP
+  // 1. Expert referral with default 10% / 20% on 1,000 EGP
   const snapRef = createBookingCommissionSnapshot({
     serviceRates: null,
     acquisitionSource: 'expert_referral',
@@ -104,21 +104,21 @@ test('Immutable Booking Commission Snapshot & Referral Savings', () => {
     currency: 'EGP',
     referralCode: 'layla-hassan',
   })
-  assert.equal(snapRef.appliedPercent, 0)
-  assert.equal(snapRef.platformFeeAmount, 0)
-  assert.equal(snapRef.expertNetAmount, 1000)
-  assert.equal(snapRef.referralSavedEGP, 100) // Saved 10% of 1000 EGP!
+  assert.equal(snapRef.appliedPercent, 10)
+  assert.equal(snapRef.platformFeeAmount, 100)
+  assert.equal(snapRef.expertNetAmount, 900)
+  assert.equal(snapRef.referralSavedEGP, 100) // Saved 10% (20% - 10%) of 1000 EGP!
 
-  // 2. Marketplace booking with default 0% / 10% on 1,000 EGP
+  // 2. Marketplace booking with default 10% / 20% on 1,000 EGP
   const snapMkt = createBookingCommissionSnapshot({
     serviceRates: null,
     acquisitionSource: 'platform',
     grossAmount: 1000,
     currency: 'EGP',
   })
-  assert.equal(snapMkt.appliedPercent, 10)
-  assert.equal(snapMkt.platformFeeAmount, 100)
-  assert.equal(snapMkt.expertNetAmount, 900)
+  assert.equal(snapMkt.appliedPercent, 20)
+  assert.equal(snapMkt.platformFeeAmount, 200)
+  assert.equal(snapMkt.expertNetAmount, 800)
   assert.equal(snapMkt.referralSavedEGP, 0)
 
   // 3. Admin customized service rates (5% referral / 15% marketplace) in USD converted to EGP
@@ -202,4 +202,27 @@ test('Analytics Financials: handles full, partial (50%), and unverified bookings
     }),
     'https://bokbok.io/services/product-strategy?ref=layla-hassan',
   )
+})
+
+test('External / Off-Platform Session: 0% Bok Bok profit, 100% Expert analytics net profit', () => {
+  const externalFin = computeRealizedBookingFinancials({
+    booking: {
+      status: 'confirmed',
+      paymentStatus: 'verified',
+      paymentMethod: 'external',
+      isExternalBooking: true,
+      externalSource: 'whatsapp',
+      amount: 1200,
+      currency: 'EGP',
+    },
+    fallbackServiceRates: { expertReferralPercent: 5, platformPercent: 15 },
+  })
+
+  assert.equal(externalFin.isRealizedPaid, true)
+  assert.equal(externalFin.isExternalBooking, true)
+  assert.equal(externalFin.appliedPercent, 0)
+  assert.equal(externalFin.retainedGrossSalesEGP, 1200)
+  assert.equal(externalFin.bokBokNetProfitEGP, 0, 'Bok Bok profit must be strictly 0 for external sessions')
+  assert.equal(externalFin.expertNetProfitEGP, 1200, 'Expert keeps 100% of external session revenue')
+  assert.equal(externalFin.referralSavedEGP, 0)
 })
