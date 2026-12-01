@@ -4,6 +4,7 @@
  * Implements Payment Sessions V3 API (Hosted Checkout) with multi-currency
  * support and live conversion rates to EGP for all Bok Bok supported markets.
  */
+import crypto from 'crypto'
 import { type CurrencyCode } from '@/lib/geo/markets'
 
 export interface KashierCustomer {
@@ -68,6 +69,13 @@ function getBaseUrl(): string {
   return mode === 'live'
     ? 'https://api.kashier.io'
     : 'https://test-api.kashier.io'
+}
+
+function getFepBaseUrl(): string {
+  const mode = process.env.KASHIER_MODE?.toLowerCase()
+  return mode === 'live'
+    ? 'https://fep.kashier.io'
+    : 'https://test-fep.kashier.io'
 }
 
 function getApiKey(): string {
@@ -386,4 +394,463 @@ export function resolveFailureReason(
   if (existingLifecycle) return existingLifecycle
 
   return (incomingReason || existingReason || 'FAILED').trim().toUpperCase()
+}
+
+// ---------------------------------------------------------------------------
+// Kashier Recurring / Tokenization APIs (per developers.kashier.io/docs/accept-payments/recurring)
+// ---------------------------------------------------------------------------
+
+export interface CreateSubscriptionSessionParams {
+  order: string // "SUB-..."
+  amount: number // e.g. 399
+  currency?: string // default 'EGP'
+  merchantRedirect: string
+  serverWebhook?: string
+  customer: KashierCustomer // customer.reference is REQUIRED for tokenization
+  display?: 'en' | 'ar'
+  description?: string
+  expireMinutes?: number
+  metaData?: Record<string, unknown>
+}
+
+export interface ChargeSavedCardParams {
+  orderRef: string
+  amount: number
+  currency?: string // default 'EGP'
+  cardToken: string
+  agreementId?: string
+  customerReference: string
+  serverWebhook?: string
+  merchantRedirect?: string
+}
+
+export interface ChargeSavedCardResponse {
+  success: boolean
+  status: string
+  transactionId?: string
+  orderId?: string
+  failureReason?: string
+  raw: Record<string, any>
+}
+
+export interface KashierSavedTokenItem {
+  cardHolderName?: string
+  token: string
+  agreementId?: string
+  customerReference?: string
+  agreementType?: string
+  agreementExpiry?: string
+  cardNumber?: string
+}
+
+/**
+ * Generates Kashier HMAC-SHA256 order hash using Payment API Key.
+ * When tokenization (`saveCard`, `cardToken`, `agreement`) is present, Kashier requires
+ * appending `.{customerReference}` to the path string.
+ */
+export function generateKashierOrderHash(params: {
+  order: string
+  amount: number | string
+  currency?: string
+  customerReference?: string
+}): string {
+  const mid = getMerchantId()
+  const apiKey = getApiKey()
+  const currency = (params.currency || 'EGP').toUpperCase()
+  const amountStr = String(params.amount)
+  const basePath = `/?payment=${mid}.${params.order}.${amountStr}.${currency}`
+  const path = params.customerReference ? `${basePath}.${params.customerReference}` : basePath
+  return crypto.createHmac('sha256', apiKey).update(path).digest('hex')
+}
+
+/**
+ * Verifies Kashier webhook HMAC-SHA256 signature (`x-kashier-signature` header).
+ * Uses constant-time comparison to prevent timing attacks.
+ */
+export function verifyKashierWebhookSignature(
+  rawBody: string,
+  signatureHeader: string | null | undefined,
+): { valid: boolean; reason?: string } {
+  if (!signatureHeader) {
+    return { valid: false, reason: 'missing_signature' }
+  }
+  const apiKey = process.env.KASHIER_API_KEY?.trim()
+  if (!apiKey) {
+    return { valid: false, reason: 'missing_api_key' }
+  }
+
+  const provided = signatureHeader.trim().toLowerCase()
+  const expected = crypto.createHmac('sha256', apiKey).update(rawBody, 'utf8').digest('hex').toLowerCase()
+
+  try {
+    const bufA = Buffer.from(provided, 'utf8')
+    const bufB = Buffer.from(expected, 'utf8')
+    if (bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)) {
+      return { valid: true }
+    }
+  } catch {
+    // fall through
+  }
+
+  // Fallback: Kashier also supports signing via payload.data.signatureKeys (sorted key=val query string)
+  try {
+    const parsed = JSON.parse(rawBody)
+    const dataObj = parsed?.data || parsed
+    const sigKeys: unknown = dataObj?.signatureKeys
+    if (Array.isArray(sigKeys) && sigKeys.length > 0) {
+      const sortedKeys = [...sigKeys].map(String).sort()
+      const query = sortedKeys
+        .map((k) => `${k}=${dataObj[k] ?? ''}`)
+        .join('&')
+      const expectedQuerySig = crypto
+        .createHmac('sha256', apiKey)
+        .update(query, 'utf8')
+        .digest('hex')
+        .toLowerCase()
+      const bufA = Buffer.from(provided, 'utf8')
+      const bufB = Buffer.from(expectedQuerySig, 'utf8')
+      if (bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)) {
+        return { valid: true }
+      }
+    }
+  } catch {
+    // ignore JSON parse errors
+  }
+
+  return { valid: false, reason: 'signature_mismatch' }
+}
+
+function resolveHttpsRedirect(url: string): string {
+  if (url.startsWith('http://localhost') || url.startsWith('http://127.0.0.1')) {
+    const fallbackBase =
+      (process.env.KASHIER_WEBHOOK_URL?.startsWith('https://') ? process.env.KASHIER_WEBHOOK_URL : null) ||
+      (process.env.NEXT_PUBLIC_APP_URL?.startsWith('https://') ? process.env.NEXT_PUBLIC_APP_URL : null) ||
+      'https://bok-bok-sandy.vercel.app'
+    return url.replace(/^http:\/\/[^/]+/, fallbackBase.replace(/\/$/, ''))
+  }
+  return url
+}
+
+function resolveDefaultWebhookUrl(override?: string): string | null {
+  if (override && override.startsWith('https://')) return override
+  const envUrl = process.env.KASHIER_WEBHOOK_URL
+  if (!envUrl) return null
+  const full = envUrl.includes('/api/payments/kashier/webhook')
+    ? envUrl
+    : `${envUrl.replace(/\/$/, '')}/api/payments/kashier/webhook`
+  return full.startsWith('https://') ? full : null
+}
+
+/**
+ * Phase 1 (CIT): Save Token API — creates a Kashier Payment Session V3 with
+ * `saveCard: "forced"`, `interactionSource: "RECURRING"`, and a monthly `agreement`.
+ * Card token (`cardDataToken`) and `agreementId` arrive on the serverWebhook once paid.
+ */
+export async function createSubscriptionSession(
+  params: CreateSubscriptionSessionParams,
+): Promise<KashierSessionResponse> {
+  const baseUrl = getBaseUrl()
+  const apiKey = getApiKey()
+  const secretKey = getSecretKey()
+  const merchantId = getMerchantId()
+
+  const expireMinutes = params.expireMinutes || 30
+  const expireAt = new Date(Date.now() + expireMinutes * 60 * 1000).toISOString()
+
+  // Agreement expiry: 5 years out (YYYY-MM-DD)
+  const agreementExpiry = new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10)
+
+  const merchantRedirect = resolveHttpsRedirect(params.merchantRedirect)
+  const webhookUrl = resolveDefaultWebhookUrl(params.serverWebhook)
+
+  const payload: Record<string, any> = {
+    expireAt,
+    // Keep maxFailureAttempts = 1 for recurring agreements:
+    // Retrying on the same MPGS order generates a new agreement UUID and triggers
+    // "The agreement Id specified for a subsequent transaction must match the agreement Id of the order".
+    maxFailureAttempts: 1,
+    paymentType: 'credit',
+    amount: String(params.amount),
+    currency: (params.currency || 'EGP').toUpperCase(),
+    order: params.order,
+    merchantId,
+    merchantRedirect,
+    failureRedirect: true,
+    display: params.display === 'ar' ? 'ar' : 'en',
+    type: 'one-time',
+    allowedMethods: 'card',
+    defaultMethod: 'card',
+    manualCapture: false,
+    saveCard: 'forced',
+    retrieveSavedCard: false,
+    interactionSource: 'RECURRING',
+    // Disable 3DS split-step on Save Token sessions unless explicitly enabled via env:
+    // Kashier's 3DS auth step + PAY step can generate two different MPGS agreement UUIDs on the same order.
+    enable3DS: process.env.KASHIER_RECURRING_3DS === 'true',
+    description: params.description || 'BokBok Pro Monthly Subscription',
+    customer: {
+      reference: params.customer.reference,
+      email: params.customer.email,
+      name: params.customer.name,
+      ...(params.customer.phone ? { phone: params.customer.phone } : {}),
+    },
+    agreement: {
+      type: 'RECURRING',
+      amountVariability: 'VARIABLE',
+      paymentFrequency: 'MONTHLY',
+      expiryDate: agreementExpiry,
+      minimumDaysBetweenPayments: 20,
+      maximumAmountPerPayment: 5000,
+      numberOfPayments: 120,
+    },
+    ...(params.metaData ? { metaData: params.metaData } : {}),
+  }
+
+  if (webhookUrl) {
+    payload.serverWebhook = webhookUrl
+  }
+
+  const response = await fetch(`${baseUrl}/v3/payment/sessions`, {
+    method: 'POST',
+    headers: {
+      Authorization: secretKey,
+      'api-key': apiKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    console.error('Kashier subscription session creation failed:', response.status, errorText)
+    throw new Error(`Kashier subscription session error: ${response.status} - ${errorText}`)
+  }
+
+  const data = (await response.json()) as KashierSessionResponse
+
+  if (!data.sessionUrl) {
+    console.error('Kashier subscription response missing sessionUrl:', data)
+    throw new Error('Kashier did not return a session URL')
+  }
+
+  if (!data.sessionId) {
+    data.sessionId =
+      (data._id as string) ||
+      data.sessionUrl.split('/').filter(Boolean).pop()?.split('?')[0] ||
+      undefined
+  }
+
+  return data
+}
+
+/**
+ * Retrieve completed payment details for a session (including `sourceOfFunds.cardDataToken`
+ * and `sourceOfFunds.agreement.id` for recurring subscriptions).
+ */
+export async function getPaymentSessionPayment(
+  sessionId: string,
+): Promise<Record<string, any> | null> {
+  if (!sessionId) return null
+  const baseUrl = getBaseUrl()
+  const apiKey = process.env.KASHIER_API_KEY?.trim()
+  const secretKey = process.env.KASHIER_SECRET_KEY?.trim()
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  }
+  if (apiKey) headers['api-key'] = apiKey
+  if (secretKey) headers['Authorization'] = secretKey
+
+  const response = await fetch(`${baseUrl}/v3/payment/sessions/${encodeURIComponent(sessionId)}/payment`, {
+    method: 'GET',
+    headers,
+  })
+
+  if (!response.ok) {
+    return null
+  }
+
+  const raw = (await response.json()) as any
+  return raw?.data || raw?.response || raw || null
+}
+
+/**
+ * Phase 2 (MIT): Pay with Token API — charges a vaulted card for a recurring cycle
+ * using `interactionSource: "CONTAUTH"` and `Kashier-Hash` (including customerReference).
+ */
+export async function chargeSavedCard(
+  params: ChargeSavedCardParams,
+): Promise<ChargeSavedCardResponse> {
+  const fepBaseUrl = getFepBaseUrl()
+  const merchantId = getMerchantId()
+  const currency = (params.currency || 'EGP').toUpperCase()
+  const hash = generateKashierOrderHash({
+    order: params.orderRef,
+    amount: params.amount,
+    currency,
+    customerReference: params.customerReference,
+  })
+
+  const webhookUrl = resolveDefaultWebhookUrl(params.serverWebhook)
+  const merchantRedirect = params.merchantRedirect
+    ? resolveHttpsRedirect(params.merchantRedirect)
+    : webhookUrl || 'https://bok-bok-sandy.vercel.app/dashboard/billing'
+
+  const cardObj: Record<string, any> = {
+    enable3DS: false,
+    cardToken: params.cardToken,
+  }
+  if (params.agreementId) {
+    cardObj.agreement = { id: params.agreementId }
+  }
+
+  const payload: Record<string, any> = {
+    apiOperation: 'PAY',
+    paymentMethod: {
+      type: 'CARD',
+      card: cardObj,
+    },
+    order: {
+      reference: params.orderRef,
+      amount: params.amount,
+      currency,
+    },
+    shipping: {
+      address: {
+        city: null,
+        company: null,
+        country: null,
+        postcodeZip: null,
+        source: null,
+        stateProvince: null,
+        stateProvinceCode: null,
+        street: null,
+        street2: null,
+        sameAsBilling: true,
+      },
+      method: '',
+      origin: { postcodeZip: '' },
+    },
+    billing: {
+      address: {
+        city: null,
+        company: null,
+        country: null,
+        postcodeZip: null,
+        source: null,
+        stateProvince: null,
+        stateProvinceCode: null,
+        street: null,
+        street2: null,
+      },
+    },
+    interactionSource: 'CONTAUTH',
+    reconciliation: {
+      webhookUrl: webhookUrl || merchantRedirect,
+      merchantRedirect,
+    },
+    merchantId,
+    customer: {
+      reference: params.customerReference,
+    },
+  }
+
+  const response = await fetch(`${fepBaseUrl}/v3/orders`, {
+    method: 'POST',
+    headers: {
+      'kashier-hash': hash,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const rawText = await response.text()
+  let raw: Record<string, any> = {}
+  try {
+    raw = JSON.parse(rawText)
+  } catch {
+    raw = { rawText }
+  }
+
+  const inner = raw?.response || raw?.data || raw
+  const success = response.ok && isPaymentSuccessful(inner)
+  const status = String(inner?.status || inner?.paymentStatus || (success ? 'SUCCESS' : 'FAILED'))
+  const transactionId =
+    inner?.transactionId || inner?.kashierTxId || raw?.transactionId || undefined
+  const orderId = inner?.orderId || raw?.orderId || undefined
+  const failureReason = success
+    ? undefined
+    : String(
+        inner?.failureReason ||
+          inner?.declinedReason ||
+          inner?.messages?.en ||
+          raw?.message ||
+          raw?.error ||
+          status ||
+          `HTTP_${response.status}`,
+      )
+
+  return {
+    success,
+    status,
+    transactionId,
+    orderId,
+    failureReason,
+    raw,
+  }
+}
+
+/**
+ * List vaulted tokens from Kashier (useful fallback to retrieve `agreementId`/`token`
+ * for a given `customerReference`).
+ */
+export async function listSavedTokens(limit = 50): Promise<KashierSavedTokenItem[]> {
+  const baseUrl = getBaseUrl()
+  const secretKey = getSecretKey()
+
+  const response = await fetch(
+    `${baseUrl}/v3/payment/tokenization/tokens?sortType=-1&page=1&limit=${limit}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: secretKey,
+      },
+    },
+  )
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    console.warn('Kashier listSavedTokens failed:', response.status, errorText)
+    return []
+  }
+
+  const json = (await response.json()) as any
+  return Array.isArray(json?.data) ? json.data : []
+}
+
+/**
+ * Delete a vaulted card token from Kashier when a subscription expires.
+ */
+export async function deleteSavedToken(token: string): Promise<boolean> {
+  if (!token) return false
+  const baseUrl = getBaseUrl()
+  const secretKey = getSecretKey()
+
+  try {
+    const response = await fetch(
+      `${baseUrl}/v3/payment/tokenization/tokens/${encodeURIComponent(token)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: secretKey,
+        },
+      },
+    )
+    return response.ok
+  } catch (err) {
+    console.warn('Kashier deleteSavedToken error:', err)
+    return false
+  }
 }

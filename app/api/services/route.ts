@@ -18,6 +18,11 @@ import {
   isExpertPubliclyActive,
   PUBLIC_ACTIVE_EXPERT_FILTER,
 } from '@/lib/experts/visibility'
+import { getExpertSubscriptionMap } from '@/lib/subscriptions/server'
+import {
+  getEffectiveServiceMarkets,
+  isServiceAvailableInMarketForExpert,
+} from '@/lib/subscriptions/entitlements'
 
 export const dynamic = 'force-dynamic'
 
@@ -177,11 +182,11 @@ export async function GET(request: Request) {
       services.sort((a, b) => (a.event?.date || '9999-99-99').localeCompare(b.event?.date || '9999-99-99'))
     }
 
-    // Enrich with expert info and live service review ratings
+    // Enrich with expert info, subscriptions (single source of truth), and live service review ratings
     const expertIds = [...new Set(services.map((s) => s.expertId.toString()))]
     const serviceObjIds = services.map((s) => s._id)
     const reviewsCol = await getReviewsCollection()
-    const [expertDocs, reviewStats] = await Promise.all([
+    const [expertDocs, subscriptionMap, reviewStats] = await Promise.all([
       expertsCol
         .find({
           _id: { $in: expertIds.map((id) => toObjectId(id)) },
@@ -189,6 +194,7 @@ export async function GET(request: Request) {
         })
         .project({ name: 1, slug: 1, image: 1, avatarUrl: 1, role: 1, status: 1, isDeleted: 1 })
         .toArray(),
+      getExpertSubscriptionMap(expertIds),
       serviceObjIds.length > 0
         ? reviewsCol
             .aggregate([
@@ -205,7 +211,17 @@ export async function GET(request: Request) {
         : Promise.resolve([]),
     ])
     const expertMap = new Map(expertDocs.map((e) => [e._id.toString(), e]))
-    const activeServices = services.filter((s) => expertMap.has(s.expertId.toString()))
+    const activeServices = services.filter((s) => {
+      const expIdStr = s.expertId.toString()
+      if (!expertMap.has(expIdStr)) return false
+      if (!allMarketsParam) {
+        const sub = subscriptionMap.get(expIdStr)
+        if (!isServiceAvailableInMarketForExpert(s, sub, visitorMarket)) {
+          return false
+        }
+      }
+      return true
+    })
     const reviewStatsMap = new Map(
       reviewStats.map((r: any) => [
         r._id.toString(),
@@ -217,7 +233,9 @@ export async function GET(request: Request) {
     )
 
     const formatted = activeServices.map((s) => {
-      const exp = expertMap.get(s.expertId.toString())
+      const expIdStr = s.expertId.toString()
+      const exp = expertMap.get(expIdStr)
+      const sub = subscriptionMap.get(expIdStr)
       const revStat = reviewStatsMap.get(s._id.toString())
       const rating = revStat ? revStat.rating : Number(s.rating || 0)
       const reviewsCount = revStat ? revStat.reviewsCount : Number(s.reviewsCount || 0)
@@ -235,11 +253,15 @@ export async function GET(request: Request) {
           ar: stripUnverifiedAccreditationClaims(s.description?.ar || ''),
         }
 
-      const resolvedPrice = getServicePriceForMarket(s, visitorMarket)
+      const effectiveMarkets = getEffectiveServiceMarkets(s, sub)
+      const resolvedPrice = getServicePriceForMarket(
+        { ...s, availableMarkets: effectiveMarkets },
+        visitorMarket,
+      )
 
       return {
         ...s,
-        availableMarkets: getServiceMarkets(s),
+        availableMarkets: effectiveMarkets,
         resolvedPrice,
         ...(s.event ? { event: sanitizePublicEvent(s.event) } : {}),
         title: safeTitle,

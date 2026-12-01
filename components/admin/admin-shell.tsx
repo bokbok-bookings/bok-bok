@@ -14,6 +14,7 @@ import {
   FolderTree,
   Users,
   Shield,
+  Crown,
   ExternalLink,
   LogOut,
   Menu,
@@ -109,6 +110,11 @@ export function AdminShell({ children, user, counts }: AdminShellProps) {
       icon: Users,
       badge: counts.totalExperts || undefined,
       badgeHighlight: false,
+    },
+    {
+      name: 'Subscriptions',
+      href: '/admin/subscriptions',
+      icon: Crown,
     },
     {
       name: 'Users & Staff',

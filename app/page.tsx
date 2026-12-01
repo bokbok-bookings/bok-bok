@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { VisionSection } from '@/components/home/vision-section'
+import { SubscriptionPlansSection } from '@/components/pricing/subscription-plans-section'
 
 const fallbackCategories = [
   {
@@ -555,6 +556,9 @@ export default function Page() {
             </div>
           )}
         </section>
+
+        {/* Expert Subscription Plans Section */}
+        <SubscriptionPlansSection compact />
 
         {/* Bottom CTA Banner */}
         <section

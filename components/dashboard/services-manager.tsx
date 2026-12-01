@@ -33,8 +33,9 @@ import {
   MARKETS,
   getServiceMarkets,
 } from '@/lib/geo/markets'
-import { Share2, Check, ShieldAlert, Users, Image as ImageIcon, Trash2, MapPin, ChevronUp, ChevronDown, GripVertical } from 'lucide-react'
+import { Share2, Check, ShieldAlert, Users, Image as ImageIcon, Trash2, MapPin, ChevronUp, ChevronDown, GripVertical, Lock, Crown } from 'lucide-react'
 import { CloudinaryUploadWidget } from '@/components/ui/cloudinary-upload-widget'
+import { UpgradeProModal } from '@/components/subscriptions/upgrade-pro-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
 
 export interface ServiceItem {
@@ -133,6 +134,25 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
   const [editingService, setEditingService] = useState<ServiceItem | null>(null)
   const [saving, setSaving] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [hasProAccess, setHasProAccess] = useState<boolean>(false)
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  const [upgradeContext, setUpgradeContext] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    fetch('/api/dashboard/subscription')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success && json?.data) {
+          setHasProAccess(Boolean(json.data.hasProAccess))
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  const openUpgradeModal = (context?: string) => {
+    setUpgradeContext(context)
+    setUpgradeModalOpen(true)
+  }
 
   useEffect(() => {
     if (expertSlug) {
@@ -226,6 +246,14 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
   })
 
   const toggleMarket = (code: MarketCode) => {
+    if (code !== 'EG' && !hasProAccess) {
+      openUpgradeModal(
+        isAr
+          ? 'تقديم خدماتك في دول الخليج والسوق العالمي والتسعير بعملات متعددة متاح حصرياً لباقة Pro.'
+          : 'Offering services in GCC & Global markets with multi-currency pricing is exclusive to the Pro plan.',
+      )
+      return
+    }
     setSelectedMarkets((prev) => {
       if (prev.includes(code)) {
         if (prev.length <= 1) {
@@ -240,6 +268,14 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
   }
 
   const toggleAllGcc = () => {
+    if (!hasProAccess) {
+      openUpgradeModal(
+        isAr
+          ? 'قم بالترقية إلى باقة Pro لفتح أسواق الخليج العربي والسوق العالمي معاً.'
+          : 'Upgrade to Pro to unlock all GCC countries and Global markets together.',
+      )
+      return
+    }
     const allGccSelected = GCC_MARKET_CODES.every((c) => selectedMarkets.includes(c))
     if (allGccSelected) {
       const remaining = selectedMarkets.filter((c) => !GCC_MARKET_CODES.includes(c))
@@ -2008,34 +2044,72 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 </div>
 
                 {/* 2. GCC Countries Section */}
-                <div className="rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-2xs space-y-3">
+                <div
+                  className={`rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-2xs space-y-3 ${
+                    !hasProAccess ? 'relative cursor-pointer' : ''
+                  }`}
+                  onClick={
+                    !hasProAccess
+                      ? () =>
+                          openUpgradeModal(
+                            isAr
+                              ? 'قم بالترقية إلى باقة Pro لفتح أسواق الخليج العربي والسوق العالمي معاً.'
+                              : 'Upgrade to Pro to unlock GCC and Global markets with multi-currency pricing.',
+                          )
+                      : undefined
+                  }
+                >
                   <div className="flex items-center justify-between border-b border-[#F1F5F9] pb-2.5">
                     <div className="flex items-center gap-2">
                       <span className="text-sm">🌴</span>
                       <div>
-                        <p className="text-xs font-bold text-[#101F49]">
+                        <p className="text-xs font-bold text-[#101F49] flex items-center gap-1.5">
                           {isAr ? 'دول الخليج العربي (GCC)' : 'GCC Countries'}
+                          {!hasProAccess && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              <Lock className="h-2.5 w-2.5" />
+                              Pro
+                            </span>
+                          )}
                         </p>
                         <p className="text-[10px] text-[#637084]">
                           {isAr ? 'السعودية، الإمارات، الكويت، قطر، البحرين، عمان' : 'Saudi Arabia, UAE, Kuwait, Qatar, Bahrain, Oman'}
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={toggleAllGcc}
-                      className="rounded-lg bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-bold text-[#2855C5] hover:bg-[#DBEAFE] transition"
-                    >
-                      {GCC_MARKET_CODES.every((c) => selectedMarkets.includes(c))
-                        ? (isAr ? 'إلغاء تحديد كل الخليج' : 'Deselect All GCC')
-                        : (isAr ? 'تحديد كل دول الخليج' : 'Select All GCC')}
-                    </button>
+                    {hasProAccess ? (
+                      <button
+                        type="button"
+                        onClick={toggleAllGcc}
+                        className="rounded-lg bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-bold text-[#2855C5] hover:bg-[#DBEAFE] transition"
+                      >
+                        {GCC_MARKET_CODES.every((c) => selectedMarkets.includes(c))
+                          ? (isAr ? 'إلغاء تحديد كل الخليج' : 'Deselect All GCC')
+                          : (isAr ? 'تحديد كل دول الخليج' : 'Select All GCC')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          openUpgradeModal(
+                            isAr
+                              ? 'قم بالترقية إلى باقة Pro لفتح أسواق الخليج العربي والسوق العالمي معاً.'
+                              : 'Upgrade to Pro to unlock GCC and Global markets together.',
+                          )
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-bold text-accent hover:bg-primary/90 transition"
+                      >
+                        <Crown className="h-3 w-3" />
+                        {isAr ? 'ترقية إلى Pro' : 'Upgrade to Pro'}
+                      </button>
+                    )}
                   </div>
 
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className={`grid gap-2.5 sm:grid-cols-2 ${!hasProAccess ? 'opacity-55 pointer-events-none select-none' : ''}`}>
                     {GCC_MARKET_CODES.map((mCode) => {
                       const m = MARKETS[mCode]
-                      const isSelected = selectedMarkets.includes(mCode)
+                      const isSelected = hasProAccess && selectedMarkets.includes(mCode)
                       return (
                         <div
                           key={mCode}
@@ -2049,6 +2123,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                               <input
                                 type="checkbox"
                                 checked={isSelected}
+                                disabled={!hasProAccess}
                                 onChange={() => toggleMarket(mCode)}
                                 className="h-3.5 w-3.5 rounded text-[#2855C5] focus:ring-[#2855C5]"
                               />
@@ -2070,6 +2145,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                                 type="number"
                                 min={0}
                                 step="any"
+                                disabled={!hasProAccess}
                                 value={marketPrices[mCode]}
                                 onChange={(e) => handlePriceChange(mCode, Number(e.target.value))}
                                 className="w-24 rounded border border-[#E2E8F0] px-2 py-1 text-xs font-semibold text-[#101F49] outline-none focus:border-[#2855C5]"
@@ -2086,19 +2162,40 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 </div>
 
                 {/* 3. Global Option */}
-                <div className="rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-2xs">
+                <div
+                  className={`rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-2xs ${
+                    !hasProAccess ? 'cursor-pointer' : ''
+                  }`}
+                  onClick={
+                    !hasProAccess
+                      ? () =>
+                          openUpgradeModal(
+                            isAr
+                              ? 'استقبال الحجوزات العالمية والتسعير بالدولار متاح لباقة Pro فقط.'
+                              : 'Global bookings and USD pricing are available on the Pro plan.',
+                          )
+                      : undefined
+                  }
+                >
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <label className={`flex items-center gap-2 select-none ${!hasProAccess ? 'opacity-65 pointer-events-none' : 'cursor-pointer'}`}>
                       <input
                         type="checkbox"
-                        checked={selectedMarkets.includes('GLOBAL')}
+                        checked={hasProAccess && selectedMarkets.includes('GLOBAL')}
+                        disabled={!hasProAccess}
                         onChange={() => toggleMarket('GLOBAL')}
                         className="h-4 w-4 rounded text-[#2855C5] focus:ring-[#2855C5]"
                       />
                       <span className="text-sm">🌍</span>
                       <div>
-                        <span className="text-xs font-bold text-[#101F49]">
+                        <span className="text-xs font-bold text-[#101F49] inline-flex items-center gap-1.5">
                           {isAr ? 'الخيار العالمي (بالدولار الأمريكي USD)' : 'Global Option (USD)'}
+                          {!hasProAccess && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              <Lock className="h-2.5 w-2.5" />
+                              Pro
+                            </span>
+                          )}
                         </span>
                         <p className="text-[10px] text-[#637084]">
                           {isAr
@@ -2108,20 +2205,38 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       </div>
                     </label>
 
-                    {selectedMarkets.includes('GLOBAL') && (
-                      <div className="flex items-center gap-2 self-end sm:self-auto">
-                        <span className="text-xs font-semibold text-[#637084]">
-                          {isAr ? 'السعر ($):' : 'Price ($):'}
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={marketPrices.GLOBAL}
-                          onChange={(e) => handlePriceChange('GLOBAL', Number(e.target.value))}
-                          className="w-24 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs font-semibold text-[#101F49] outline-none focus:border-[#2855C5]"
-                        />
-                        <span className="text-xs font-bold text-[#101F49]">$ USD</span>
-                      </div>
+                    {!hasProAccess ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          openUpgradeModal(
+                            isAr
+                              ? 'استقبال الحجوزات العالمية والتسعير بالدولار متاح لباقة Pro فقط.'
+                              : 'Global bookings and USD pricing are available on the Pro plan.',
+                          )
+                        }}
+                        className="self-end sm:self-auto inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-bold text-accent hover:bg-primary/90 transition"
+                      >
+                        <Crown className="h-3 w-3" />
+                        {isAr ? 'افتح بـ Pro' : 'Unlock with Pro'}
+                      </button>
+                    ) : (
+                      selectedMarkets.includes('GLOBAL') && (
+                        <div className="flex items-center gap-2 self-end sm:self-auto">
+                          <span className="text-xs font-semibold text-[#637084]">
+                            {isAr ? 'السعر ($):' : 'Price ($):'}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={marketPrices.GLOBAL}
+                            onChange={(e) => handlePriceChange('GLOBAL', Number(e.target.value))}
+                            className="w-24 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-xs font-semibold text-[#101F49] outline-none focus:border-[#2855C5]"
+                          />
+                          <span className="text-xs font-bold text-[#101F49]">$ USD</span>
+                        </div>
+                      )
                     )}
                   </div>
                 </div>
@@ -2326,6 +2441,12 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
           </div>
         </div>
       )}
+
+      <UpgradeProModal
+        open={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        featureContext={upgradeContext}
+      />
     </div>
   )
 }

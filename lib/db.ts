@@ -16,6 +16,14 @@ import type {
   BookingCommissionSnapshot,
 } from '@/lib/services/commission'
 import type { MarketCode, CurrencyCode } from '@/lib/geo/markets'
+import type {
+  SubscriptionPlan,
+  SubscriptionStatus,
+  SubscriptionInvoiceKind,
+  SubscriptionInvoiceStatus,
+  SubscriptionLogEvent,
+  SubscriptionLogActor,
+} from '@/lib/subscriptions/entitlements'
 
 export type {
   ServiceRefundPolicy,
@@ -25,6 +33,12 @@ export type {
   BookingCommissionSnapshot,
   MarketCode,
   CurrencyCode,
+  SubscriptionPlan,
+  SubscriptionStatus,
+  SubscriptionInvoiceKind,
+  SubscriptionInvoiceStatus,
+  SubscriptionLogEvent,
+  SubscriptionLogActor,
 }
 
 /**
@@ -828,6 +842,92 @@ export async function getComplaintsCollection(): Promise<Collection<ComplaintDoc
   return db.collection<ComplaintDoc>('complaints')
 }
 
+export interface SubscriptionPaymentMethod {
+  provider: 'kashier'
+  /** AES-256-GCM encrypted Kashier card token (never raw PAN/CVV, never sent to client) */
+  cardToken: string
+  /** Kashier recurring agreementId returned with cardDataToken (required for CONTAUTH Pay with Token) */
+  agreementId?: string
+  /** Kashier customerReference (= expertId hex string) required for MIT hashing */
+  customerReference: string
+  maskedCard?: string
+  brand?: string
+  expiryMonth?: string
+  expiryYear?: string
+  savedAt: Date
+}
+
+export interface SubscriptionDoc {
+  _id?: ObjectId
+  expertId: ObjectId // Unique index — single source of truth for expert plan
+  userId: ObjectId
+  plan: SubscriptionPlan
+  status: SubscriptionStatus
+  priceEGP: number // 399 flat (no extra VAT)
+  currentPeriodStart: Date
+  currentPeriodEnd: Date // Entitlement boundary
+  cancelAtPeriodEnd: boolean
+  canceledAt?: Date
+  cancelReason?: string
+  paymentMethod?: SubscriptionPaymentMethod
+  failedAttempts: number
+  nextRetryAt?: Date
+  graceEndsAt?: Date
+  renewalLockUntil?: Date
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface SubscriptionInvoiceDoc {
+  _id?: ObjectId
+  subscriptionId: ObjectId
+  expertId: ObjectId
+  reference: string // "SUB-..." Kashier order reference (unique)
+  kind: SubscriptionInvoiceKind
+  periodStart: Date
+  periodEnd: Date
+  amountEGP: number
+  status: SubscriptionInvoiceStatus
+  attempt: number
+  kashierSessionId?: string
+  kashierTransactionId?: string
+  failureReason?: string
+  paidAt?: Date
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface SubscriptionLogDoc {
+  _id?: ObjectId
+  expertId: ObjectId
+  subscriptionId?: ObjectId
+  invoiceId?: ObjectId
+  event: SubscriptionLogEvent
+  actor: SubscriptionLogActor
+  actorId?: ObjectId
+  fromStatus?: SubscriptionStatus | 'none'
+  toStatus?: SubscriptionStatus
+  amountEGP?: number
+  message: string
+  metadata?: Record<string, unknown>
+  createdAt: Date
+}
+
+export async function getSubscriptionsCollection(): Promise<Collection<SubscriptionDoc>> {
+  const db = await getDb()
+  return db.collection<SubscriptionDoc>('subscriptions')
+}
+
+export async function getSubscriptionInvoicesCollection(): Promise<Collection<SubscriptionInvoiceDoc>> {
+  const db = await getDb()
+  return db.collection<SubscriptionInvoiceDoc>('subscription_invoices')
+}
+
+export async function getSubscriptionLogsCollection(): Promise<Collection<SubscriptionLogDoc>> {
+  const db = await getDb()
+  return db.collection<SubscriptionLogDoc>('subscription_logs')
+}
+
 const globalForDbIndexes = globalThis as unknown as {
   _ensureDbIndexesPromise?: Promise<void>
 }
@@ -922,6 +1022,25 @@ export async function ensureDbIndexes(): Promise<void> {
         // Tags indexes
         safeCreateIndex(db.collection('tags'), { slug: 1 }, { unique: true }),
         safeCreateIndex(db.collection('tags'), { isActive: 1 }),
+        // Subscription indexes (single source of truth + idempotent invoicing + per-expert audit log)
+        safeCreateIndex(db.collection('subscriptions'), { expertId: 1 }, { unique: true }),
+        safeCreateIndex(db.collection('subscriptions'), { userId: 1 }),
+        safeCreateIndex(db.collection('subscriptions'), { status: 1, currentPeriodEnd: 1 }),
+        safeCreateIndex(db.collection('subscriptions'), { status: 1, nextRetryAt: 1 }),
+        safeCreateIndex(db.collection('subscription_invoices'), { reference: 1 }, { unique: true }),
+        safeCreateIndex(
+          db.collection('subscription_invoices'),
+          { subscriptionId: 1, periodStart: 1, kind: 1 },
+          {
+            unique: true,
+            partialFilterExpression: { kind: 'renewal' },
+            name: 'sub_renewal_period_unique',
+          },
+        ),
+        safeCreateIndex(db.collection('subscription_invoices'), { expertId: 1, createdAt: -1 }),
+        safeCreateIndex(db.collection('subscription_invoices'), { kashierSessionId: 1 }, { sparse: true }),
+        safeCreateIndex(db.collection('subscription_logs'), { expertId: 1, createdAt: -1 }),
+        safeCreateIndex(db.collection('subscription_logs'), { event: 1, createdAt: -1 }),
       ])
     } catch (err) {
       globalForDbIndexes._ensureDbIndexesPromise = undefined

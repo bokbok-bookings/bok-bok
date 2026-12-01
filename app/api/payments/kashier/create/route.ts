@@ -30,6 +30,8 @@ import {
   getServicePriceForMarket,
   type MarketCode,
 } from '@/lib/geo/markets'
+import { getExpertSubscription } from '@/lib/subscriptions/server'
+import { isServiceAvailableInMarketForExpert } from '@/lib/subscriptions/entitlements'
 import { createPaymentSession, convertToEGP } from '@/lib/kashier'
 
 export const dynamic = 'force-dynamic'
@@ -139,11 +141,14 @@ export async function POST(request: Request) {
       )
     }
 
-    // Market and Pricing resolution
-    const geo = await getServerGeo(request)
+    // Market and Pricing resolution (enforces expert subscription entitlement)
+    const [geo, expertSub] = await Promise.all([
+      getServerGeo(request),
+      getExpertSubscription(serviceDoc.expertId),
+    ])
     const requestedMarket: MarketCode = (body.market as MarketCode) || geo.market
 
-    if (!isServiceAvailableInMarket(serviceDoc, requestedMarket)) {
+    if (!isServiceAvailableInMarketForExpert(serviceDoc, expertSub, requestedMarket)) {
       return NextResponse.json(
         {
           success: false,

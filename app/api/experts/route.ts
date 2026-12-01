@@ -3,6 +3,9 @@ import { getExpertsCollection, toObjectId } from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
 import { isExpertDeleted, PUBLIC_ACTIVE_EXPERT_FILTER } from '@/lib/experts/visibility'
 import { isAllowedMvpCategory, isRemovedCategory } from '@/lib/data/categories'
+import { getServerGeo } from '@/lib/geo/server'
+import { getExpertSubscription, getExpertSubscriptionMap } from '@/lib/subscriptions/server'
+import { canExpertSellInMarket, getEffectivePlan } from '@/lib/subscriptions/entitlements'
 
 export const dynamic = 'force-dynamic'
 
@@ -89,9 +92,18 @@ export async function GET(request: Request) {
         }
       }
 
+      const [geo, expertSub] = await Promise.all([
+        getServerGeo(request),
+        getExpertSubscription(expert._id),
+      ])
+
       return NextResponse.json({
         success: true,
-        data: sanitizePublicExpert(expert),
+        data: {
+          ...sanitizePublicExpert(expert),
+          effectivePlan: getEffectivePlan(expertSub),
+          isAvailableInVisitorMarket: canExpertSellInMarket(expertSub, geo.market),
+        },
       })
     }
 
@@ -136,17 +148,34 @@ export async function GET(request: Request) {
       })
     }
 
-    const docs = await expertsCol
-      .find(filter)
-      .sort({ featuredHome: -1, rating: -1, reviews: -1, createdAt: -1 })
-      .toArray()
+    const [docs, geo] = await Promise.all([
+      expertsCol
+        .find(filter)
+        .sort({ featuredHome: -1, rating: -1, reviews: -1, createdAt: -1 })
+        .toArray(),
+      getServerGeo(request),
+    ])
+
+    const visitorMarket = geo.market
+    const subscriptionMap = await getExpertSubscriptionMap(docs.map((e) => e._id))
 
     const formatted = docs
       .filter((e) => !e.categorySlug || !isRemovedCategory(e.categorySlug))
-      .map((e) => sanitizePublicExpert(e))
+      .filter((e) => {
+        const sub = subscriptionMap.get(e._id.toString())
+        return canExpertSellInMarket(sub, visitorMarket)
+      })
+      .map((e) => {
+        const sub = subscriptionMap.get(e._id.toString())
+        return {
+          ...sanitizePublicExpert(e),
+          effectivePlan: getEffectivePlan(sub),
+        }
+      })
 
     return NextResponse.json({
       success: true,
+      visitorMarket,
       data: formatted,
     })
   } catch (error: any) {

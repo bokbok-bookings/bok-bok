@@ -4,8 +4,11 @@ import {
   isPaymentSuccessful,
   isPaymentFailed,
   getPaymentSession,
+  verifyKashierWebhookSignature,
 } from '@/lib/kashier'
 import { confirmPaidBooking, failUnpaidBooking } from '@/lib/booking/confirm-booking'
+import { isSubscriptionOrderRef } from '@/lib/subscriptions/entitlements'
+import { handleSubscriptionWebhook } from '@/lib/subscriptions/webhook'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,6 +22,17 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request) {
   try {
     const rawBody = await request.text()
+
+    // Verify Kashier cryptographic signature when present
+    const signatureHeader = request.headers.get('x-kashier-signature')
+    if (signatureHeader) {
+      const sigCheck = verifyKashierWebhookSignature(rawBody, signatureHeader)
+      if (!sigCheck.valid) {
+        console.warn('[Kashier Webhook] Invalid signature:', sigCheck.reason)
+        return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 401 })
+      }
+    }
+
     let payload: Record<string, any> = {}
 
     try {
@@ -67,6 +81,12 @@ export async function POST(request: Request) {
     if (!orderRef && !sessionId) {
       console.error('[Kashier Webhook] Missing order reference and sessionId')
       return NextResponse.json({ error: 'Missing identifiers' }, { status: 400 })
+    }
+
+    // Route subscription payments (`SUB-...`) to the subscription webhook handler
+    if (isSubscriptionOrderRef(orderRef)) {
+      const subResult = await handleSubscriptionWebhook(payload)
+      return NextResponse.json({ received: true, kind: 'subscription', ...subResult }, { status: 200 })
     }
 
     const bookingsCol = await getBookingsCollection()

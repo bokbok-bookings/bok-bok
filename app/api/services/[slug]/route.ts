@@ -10,6 +10,8 @@ import {
   getServiceMarkets,
 } from '@/lib/geo/markets'
 import { isExpertPubliclyActive } from '@/lib/experts/visibility'
+import { getExpertSubscription } from '@/lib/subscriptions/server'
+import { getEffectiveServiceMarkets } from '@/lib/subscriptions/entitlements'
 
 export const dynamic = 'force-dynamic'
 
@@ -111,11 +113,17 @@ export async function GET(request: Request, { params }: RouteProps) {
         })()
       : undefined
 
-    const geo = await getServerGeo(request)
+    const [geo, expertSub] = await Promise.all([
+      getServerGeo(request),
+      getExpertSubscription(serviceDoc.expertId),
+    ])
     const visitorMarket = geo.market
-    const isAvailableInVisitorMarket = isServiceAvailableInMarket(serviceDoc, visitorMarket)
-    const resolvedPrice = getServicePriceForMarket(serviceDoc, visitorMarket)
-    const availableMarkets = getServiceMarkets(serviceDoc)
+    const availableMarkets = getEffectiveServiceMarkets(serviceDoc, expertSub)
+    const isAvailableInVisitorMarket = availableMarkets.includes(visitorMarket)
+    const resolvedPrice = getServicePriceForMarket(
+      { ...serviceDoc, availableMarkets },
+      visitorMarket,
+    )
 
     const formatted = {
       ...serviceDoc,

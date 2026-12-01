@@ -3,6 +3,7 @@
 import React, { useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import { Crown } from 'lucide-react'
 import { BrandLogo } from '@/components/brand/logo'
 import type { UserRole, ExpertStatus } from '@/lib/db'
 
@@ -18,6 +19,7 @@ interface DashboardShellProps {
     slug?: string
     avatarUrl?: string
     accountType?: 'expert' | 'organization'
+    isPro?: boolean
   }
 }
 
@@ -58,6 +60,10 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
     {
       name: 'Bookings & Receipts',
       href: '/dashboard/bookings',
+    },
+    {
+      name: 'Subscription & Billing',
+      href: '/dashboard/billing',
     },
     {
       name: 'Info',
@@ -115,7 +121,18 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-[#14243b] truncate">{user.displayName}</p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-xs font-bold text-[#14243b] truncate">{user.displayName}</p>
+                {user.isPro && (
+                  <span
+                    title="BokBok Pro"
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-accent"
+                  >
+                    <Crown className="h-2.5 w-2.5" />
+                    Pro
+                  </span>
+                )}
+              </div>
               <span className="inline-block mt-0.5 rounded-full bg-secondary border border-accent/40 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-primary">
                 {user.accountType === 'organization' ? 'Organization' : user.role}
               </span>

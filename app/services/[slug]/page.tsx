@@ -11,6 +11,8 @@ import {
   getServiceMarkets,
 } from '@/lib/geo/markets'
 import { isExpertPubliclyActive } from '@/lib/experts/visibility'
+import { getExpertSubscription } from '@/lib/subscriptions/server'
+import { getEffectiveServiceMarkets } from '@/lib/subscriptions/entitlements'
 
 export const dynamic = 'force-dynamic'
 
@@ -182,11 +184,17 @@ export default async function ServicePage({ params }: PageProps) {
         ar: stripUnverifiedAccreditationClaims(service.description?.ar || ''),
       }
 
-    const geo = await getServerGeo()
+    const [geo, expertSub] = await Promise.all([
+      getServerGeo(),
+      getExpertSubscription(service.expertId),
+    ])
     const visitorMarket = geo.market
-    const isAvailableInVisitorMarket = isServiceAvailableInMarket(service, visitorMarket)
-    const resolvedPrice = getServicePriceForMarket(service, visitorMarket)
-    const availableMarkets = getServiceMarkets(service)
+    const availableMarkets = getEffectiveServiceMarkets(service, expertSub)
+    const isAvailableInVisitorMarket = availableMarkets.includes(visitorMarket)
+    const resolvedPrice = getServicePriceForMarket(
+      { ...service, availableMarkets },
+      visitorMarket,
+    )
 
     const serviceTitle = safeTitle?.en || safeTitle?.ar || 'Consultation Session'
     const serviceDesc = safeDescription?.en || safeDescription?.ar || ''

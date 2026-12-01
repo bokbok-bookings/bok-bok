@@ -34,6 +34,8 @@ import {
   getServicePriceForMarket,
   type MarketCode,
 } from '@/lib/geo/markets'
+import { getExpertSubscription } from '@/lib/subscriptions/server'
+import { isServiceAvailableInMarketForExpert } from '@/lib/subscriptions/entitlements'
 
 export const dynamic = 'force-dynamic'
 
@@ -196,10 +198,13 @@ export async function POST(request: Request) {
       verifiedServiceTitle = serviceDoc.title
 
       // Resolve visitor's market and lock verified price/currency
-      const geo = await getServerGeo(request)
+      const [geo, expertSub] = await Promise.all([
+        getServerGeo(request),
+        getExpertSubscription(serviceDoc.expertId),
+      ])
       const requestedMarket: MarketCode = (body.market as MarketCode) || geo.market
 
-      if (!isServiceAvailableInMarket(serviceDoc, requestedMarket)) {
+      if (!isServiceAvailableInMarketForExpert(serviceDoc, expertSub, requestedMarket)) {
         return NextResponse.json(
           {
             success: false,

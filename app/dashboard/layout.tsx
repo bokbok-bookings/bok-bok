@@ -4,6 +4,8 @@ import { redirect } from 'next/navigation'
 import { ObjectId } from 'mongodb'
 import { verifySession } from '@/lib/auth/dal'
 import { getExpertsCollection } from '@/lib/db'
+import { getExpertSubscription } from '@/lib/subscriptions/server'
+import { hasProAccess } from '@/lib/subscriptions/entitlements'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 
 export const metadata: Metadata = {
@@ -24,12 +26,17 @@ export default async function ExpertDashboardLayout({
 
   // If admin tries to access /dashboard, they can view or use /admin
   let expertDoc = null
+  let expertSub = null
   if (session.expertId) {
     const expertsCol = await getExpertsCollection()
     try {
-      expertDoc = await expertsCol.findOne({ _id: new ObjectId(session.expertId) })
+      ;[expertDoc, expertSub] = await Promise.all([
+        expertsCol.findOne({ _id: new ObjectId(session.expertId) }),
+        getExpertSubscription(session.expertId),
+      ])
     } catch {
       expertDoc = null
+      expertSub = null
     }
   }
 
@@ -49,6 +56,7 @@ export default async function ExpertDashboardLayout({
         slug: expertDoc?.slug,
         avatarUrl: expertDoc?.avatarUrl || expertDoc?.image || '',
         accountType: expertDoc?.accountType,
+        isPro: hasProAccess(expertSub),
       }}
     >
       {children}

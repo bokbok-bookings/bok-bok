@@ -6,6 +6,9 @@ import { validateServiceInput, stripUnverifiedAccreditationClaims } from '@/lib/
 import { slugify } from '@/lib/services/service-types'
 import { normalizeCommissionRates } from '@/lib/services/commission'
 import { ensureEventServiceMeetLink } from '@/lib/google-calendar'
+import { getExpertSubscription } from '@/lib/subscriptions/server'
+import { hasProAccess, hasInternationalMarkets } from '@/lib/subscriptions/entitlements'
+import { getServiceMarkets } from '@/lib/geo/markets'
 
 export const dynamic = 'force-dynamic'
 
@@ -136,6 +139,20 @@ export async function POST(request: Request) {
       body.approveImmediately === true &&
       !validation.value.requiresLicensingReview
     const approvalStatus = canAutoApprove ? 'approved' : 'pending'
+
+    if (auth.session.role !== 'admin') {
+      const expertSub = await getExpertSubscription(auth.expertId)
+      if (!hasProAccess(expertSub) && hasInternationalMarkets(validation.value.availableMarkets)) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'UPGRADE_REQUIRED',
+            error: 'Upgrade to Pro (EGP 399/month) to offer services in GCC and Global markets.',
+          },
+          { status: 403 },
+        )
+      }
+    }
 
     const sanitizedTitle = validation.value.hasVerifiedAccreditationAuthorization
       ? validation.value.title
@@ -299,6 +316,41 @@ export async function PUT(request: Request) {
         ar: stripUnverifiedAccreditationClaims(validation.value.description.ar),
       }
 
+    let finalAvailableMarkets = validation.value.availableMarkets
+    let finalPricing = validation.value.pricing
+
+    if (auth.session.role !== 'admin') {
+      const expertSub = await getExpertSubscription(existing.expertId)
+      if (!hasProAccess(expertSub)) {
+        const existingMarkets = getServiceMarkets(existing)
+        const existingIntlSet = new Set(existingMarkets.filter((m) => m !== 'EG'))
+        const requestedIntl = (validation.value.availableMarkets || ['EG']).filter((m) => m !== 'EG')
+        const addingNewIntl = requestedIntl.some((m) => !existingIntlSet.has(m))
+
+        if (addingNewIntl) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: 'UPGRADE_REQUIRED',
+              error: 'Upgrade to Pro (EGP 399/month) to unlock GCC and Global markets.',
+            },
+            { status: 403 },
+          )
+        }
+
+        // Preserve any previously saved international markets & non-EGP prices untouched
+        // so downgrading to Hobby never deletes existing international service settings.
+        finalAvailableMarkets = existingMarkets
+        finalPricing = {
+          baseCurrency: existing.pricing?.baseCurrency || 'EGP',
+          prices: {
+            ...(existing.pricing?.prices || {}),
+            EGP: validation.value.pricing.prices.EGP ?? existing.pricing?.prices?.EGP ?? 0,
+          },
+        }
+      }
+    }
+
     const updateDoc: any = {
       updatedAt: new Date(),
       title: sanitizedTitle,
@@ -326,8 +378,8 @@ export async function PUT(request: Request) {
               updatedBy: auth.session.email || auth.session.userId,
             })
           : normalizeCommissionRates(existing.commissionRates),
-      availableMarkets: validation.value.availableMarkets,
-      pricing: validation.value.pricing,
+      availableMarkets: finalAvailableMarkets,
+      pricing: finalPricing,
       isStructuredVocationalProgramme: validation.value.isStructuredVocationalProgramme,
       requiresLicensingReview: validation.value.requiresLicensingReview,
       licensingReviewStatus: validation.value.licensingReviewStatus,
