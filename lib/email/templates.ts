@@ -1,6 +1,18 @@
 import type { BookingDoc, ExpertDoc } from '@/lib/db'
 
-function emailLayout({
+function getEmailLogoUrl(): string {
+  const rawBase =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.APP_URL ||
+    process.env.KASHIER_WEBHOOK_URL ||
+    'https://bok-bok-sandy.vercel.app'
+  const base = /localhost|127\.0\.0\.1/i.test(rawBase)
+    ? (process.env.KASHIER_WEBHOOK_URL || 'https://bok-bok-sandy.vercel.app')
+    : rawBase
+  return `${base.replace(/\/$/, '')}/logo.PNG`
+}
+
+export function emailLayout({
   title,
   preheader,
   contentHtml,
@@ -9,6 +21,7 @@ function emailLayout({
   preheader: string
   contentHtml: string
 }): string {
+  const logoUrl = getEmailLogoUrl()
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -16,46 +29,46 @@ function emailLayout({
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title}</title>
   <style>
-    body { margin: 0; padding: 0; background-color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #14243b; }
-    .wrapper { width: 100%; max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 24px; border: 1px solid #E2E8F0; overflow: hidden; margin-top: 24px; margin-bottom: 24px; }
-    .header { background-color: #14243b; padding: 32px 32px 28px; text-align: center; }
-    .brand { font-size: 26px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px; margin: 0; }
-    .brand-accent { color: #FCAD35; }
-    .tagline { color: #8b94a1; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 4px; }
-    .body { padding: 36px 32px; }
-    .h1 { font-size: 22px; font-weight: 700; color: #14243b; margin: 0 0 16px; line-height: 1.3; }
-    .p { font-size: 14px; line-height: 1.6; color: #4a5568; margin: 0 0 16px; }
-    .highlight-card { background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 16px; padding: 20px; margin: 24px 0; }
+    body { margin: 0; padding: 0; background-color: #FFFFFF; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #142D4E; }
+    a { color: #FCAD35; text-decoration: underline; font-weight: 600; }
+    .wrapper { width: 100%; max-width: 600px; margin: 0 auto; background-color: #FFFFFF; border-radius: 24px; border: 1px solid #E2E8F0; overflow: hidden; margin-top: 24px; margin-bottom: 24px; }
+    .header { background-color: #FFFFFF; padding: 32px 32px 24px; text-align: center; border-bottom: 1px solid #E2E8F0; }
+    .logo-img { display: block; margin: 0 auto; max-width: 160px; width: 150px; height: auto; border: 0; }
+    .tagline { color: #142D4E; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 10px; opacity: 0.75; }
+    .body { padding: 36px 32px; background-color: #FFFFFF; color: #142D4E; }
+    .h1 { font-size: 22px; font-weight: 700; color: #142D4E; margin: 0 0 16px; line-height: 1.3; }
+    .p { font-size: 14px; line-height: 1.65; color: #142D4E; margin: 0 0 16px; }
+    .highlight-card { background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 20px; margin: 24px 0; }
     .meta-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #E2E8F0; font-size: 13px; }
     .meta-row:last-child { border-bottom: none; }
-    .meta-label { color: #8b94a1; font-weight: 600; }
-    .meta-val { color: #14243b; font-weight: 700; text-align: right; }
-    .btn { display: inline-block; background-color: #FCAD35; color: #142D4E !important; font-size: 14px; font-weight: 700; padding: 14px 28px; text-decoration: none; border-radius: 9999px; text-align: center; margin: 12px 0; }
-    .btn-secondary { background-color: #14243b; }
-    .btn-meet { background-color: #00796b; }
-    .footer { background-color: #F8FAFC; border-top: 1px solid #E2E8F0; padding: 24px 32px; text-align: center; font-size: 12px; color: #8b94a1; }
-    .alert-box { background-color: #F1F5F9; border: 1px solid #FCAD35; border-radius: 12px; padding: 14px 18px; margin: 20px 0; font-size: 13px; color: #142D4E; line-height: 1.5; }
-    .success-box { background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 14px 18px; margin: 20px 0; font-size: 13px; color: #065f46; line-height: 1.5; }
+    .meta-label { color: #142D4E; opacity: 0.75; font-weight: 600; }
+    .meta-val { color: #142D4E; font-weight: 700; text-align: right; }
+    .btn { display: inline-block; background-color: #FCAD35; color: #142D4E !important; font-size: 14px; font-weight: 700; padding: 14px 28px; text-decoration: none !important; border-radius: 9999px; text-align: center; margin: 12px 0; }
+    .btn-secondary { background-color: #FCAD35; color: #142D4E !important; }
+    .btn-meet { background-color: #FCAD35; color: #142D4E !important; }
+    .footer { background-color: #FFFFFF; border-top: 1px solid #E2E8F0; padding: 24px 32px; text-align: center; font-size: 12px; color: #142D4E; }
+    .alert-box { background-color: #FFFFFF; border: 1px solid #FCAD35; border-radius: 12px; padding: 14px 18px; margin: 20px 0; font-size: 13px; color: #142D4E; line-height: 1.5; }
+    .success-box { background-color: #FFFFFF; border: 1px solid #FCAD35; border-radius: 12px; padding: 14px 18px; margin: 20px 0; font-size: 13px; color: #142D4E; line-height: 1.5; }
   </style>
 </head>
-<body>
-  <div style="display:none;font-size:1px;color:#F8FAFC;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">
+<body style="margin: 0; padding: 0; background-color: #FFFFFF; color: #142D4E;">
+  <div style="display:none;font-size:1px;color:#FFFFFF;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">
     ${preheader}
   </div>
-  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #F8FAFC; padding: 16px;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #FFFFFF; padding: 16px;">
     <tr>
-      <td align="center">
-        <div class="wrapper">
-          <div class="header">
-            <h1 class="brand">Bok<span class="brand-accent">Bok</span></h1>
-            <div class="tagline">Expert Consultations &amp; Knowledge</div>
+      <td align="center" style="background-color: #FFFFFF;">
+        <div class="wrapper" style="background-color: #FFFFFF;">
+          <div class="header" style="background-color: #FFFFFF;">
+            <img src="${logoUrl}" alt="Bok Bok" width="150" class="logo-img" style="display:block;margin:0 auto;max-width:160px;width:150px;height:auto;border:0;" />
+            <div class="tagline" style="color: #142D4E;">Expert Consultations &amp; Knowledge</div>
           </div>
-          <div class="body">
+          <div class="body" style="background-color: #FFFFFF; color: #142D4E;">
             ${contentHtml}
           </div>
-          <div class="footer">
-            <p style="margin: 0 0 8px;">&copy; ${new Date().getFullYear()} Bok Bok. All rights reserved.</p>
-            <p style="margin: 0; font-size: 11px;">Exclusively using Google Meet for all online sessions. Google Calendar is not required.</p>
+          <div class="footer" style="background-color: #FFFFFF; color: #142D4E;">
+            <p style="margin: 0 0 8px; color: #142D4E;">&copy; ${new Date().getFullYear()} Bok Bok. All rights reserved.</p>
+            <p style="margin: 0; font-size: 11px; color: #142D4E; opacity: 0.75;">Exclusively using Google Meet for all online sessions. Google Calendar is not required.</p>
           </div>
         </div>
       </td>
@@ -100,7 +113,7 @@ export function renderEmailVerificationEmail(params: {
 
     <p class="p" style="font-size: 12px; color: #8b94a1; word-break: break-all;">
       If the button above does not work, copy and paste this link into your browser:<br/>
-      <a href="${verificationUrl}" style="color: #142D4E;">${verificationUrl}</a>
+      <a href="${verificationUrl}" style="color: #FCAD35; font-weight: 600;">${verificationUrl}</a>
     </p>
   `
 
@@ -149,7 +162,7 @@ export function renderPasswordResetEmail(params: {
 
     <p class="p" style="font-size: 12px; color: #8b94a1; word-break: break-all;">
       If the button above does not work, copy and paste this link into your browser:<br/>
-      <a href="${resetUrl}" style="color: #142D4E;">${resetUrl}</a>
+      <a href="${resetUrl}" style="color: #FCAD35; font-weight: 600;">${resetUrl}</a>
     </p>
   `
 
@@ -414,7 +427,7 @@ export function renderBookingReceivedEmail(params: {
       ${hasHttpsReceipt ? `
       <div class="meta-row">
         <span class="meta-label">InstaPay Receipt</span>
-        <span class="meta-val"><a href="${booking.paymentReceiptUrl}" target="_blank" style="color: #142D4E;">View Receipt ↗</a></span>
+        <span class="meta-val"><a href="${booking.paymentReceiptUrl}" target="_blank" style="color: #FCAD35; font-weight: 600;">View Receipt ↗</a></span>
       </div>` : ''}
       ` : ''}
       <div class="meta-row">
@@ -537,7 +550,7 @@ export function renderBookingConfirmationEmail(params: CommonEmailParams & {
           Open Booking Page
         </a>
         <p style="margin: 10px 0 0; font-size: 11px; color: #8b94a1; word-break: break-all;">
-          Booking Link: <a href="${rescheduleUrl}" target="_blank" style="color: #142D4E;">${rescheduleUrl}</a>
+          Booking Link: <a href="${rescheduleUrl}" target="_blank" style="color: #FCAD35; font-weight: 600;">${rescheduleUrl}</a>
         </p>
       </div>
       <div style="margin: 20px 0 8px; border-top: 1px solid #E2E8F0; padding-top: 16px;">
@@ -601,7 +614,7 @@ export function renderMeetLinkUpdatedEmail(params: CommonEmailParams & {
       </div>
       <div class="meta-row">
         <span class="meta-label">Updated Link</span>
-        <span class="meta-val"><a href="${meetLink}" target="_blank" style="color: #00796b; font-weight: bold;">${meetLink}</a></span>
+        <span class="meta-val"><a href="${meetLink}" target="_blank" style="color: #FCAD35; font-weight: bold;">${meetLink}</a></span>
       </div>
     </div>
 
@@ -611,7 +624,7 @@ export function renderMeetLinkUpdatedEmail(params: CommonEmailParams & {
 
     ${rescheduleUrl ? `
       <p class="p" style="font-size: 12px; color: #8b94a1; text-align: center;">
-        <a href="${rescheduleUrl}" style="color: #14243b; font-weight: 600;">View Booking Details</a>
+        <a href="${rescheduleUrl}" style="color: #FCAD35; font-weight: 600;">View Booking Details</a>
       </p>
     ` : ''}
   `
@@ -746,7 +759,7 @@ export function renderDayOfReminderEmail(params: CommonEmailParams & {
           Open Booking Page
         </a>
         <p style="margin: 10px 0 0; font-size: 11px; color: #8b94a1; word-break: break-all;">
-          Booking Page Link: <a href="${rescheduleUrl}" target="_blank" style="color: #142D4E;">${rescheduleUrl}</a>
+          Booking Page Link: <a href="${rescheduleUrl}" target="_blank" style="color: #FCAD35; font-weight: 600;">${rescheduleUrl}</a>
         </p>
       </div>
     ` : ''}
@@ -804,7 +817,7 @@ export function renderBeforeSessionReminderEmail(params: CommonEmailParams & {
       </div>
       <div class="meta-row">
         <span class="meta-label">Joining Link</span>
-        <span class="meta-val"><a href="${meetLink}" target="_blank" style="color: #00796b; font-weight: bold;">${meetLink}</a></span>
+        <span class="meta-val"><a href="${meetLink}" target="_blank" style="color: #FCAD35; font-weight: bold;">${meetLink}</a></span>
       </div>
     </div>
 
@@ -866,7 +879,7 @@ export function renderRescheduleConfirmedEmail(params: CommonEmailParams & {
       ${meetLink ? `
       <div class="meta-row">
         <span class="meta-label">Google Meet Link</span>
-        <span class="meta-val"><a href="${meetLink}" target="_blank" style="color: #00796b; font-weight: bold;">${meetLink}</a></span>
+        <span class="meta-val"><a href="${meetLink}" target="_blank" style="color: #FCAD35; font-weight: bold;">${meetLink}</a></span>
       </div>` : ''}
     </div>
 
@@ -878,7 +891,7 @@ export function renderRescheduleConfirmedEmail(params: CommonEmailParams & {
 
     ${rescheduleUrl ? `
       <p class="p" style="font-size: 12px; color: #8b94a1; text-align: center;">
-        <a href="${rescheduleUrl}" style="color: #14243b; font-weight: 600;">View Updated Booking Page</a>
+        <a href="${rescheduleUrl}" style="color: #FCAD35; font-weight: 600;">View Updated Booking Page</a>
       </p>
     ` : ''}
   `
@@ -1160,8 +1173,8 @@ export function renderBookingCancelledEmail(params: {
     </p>
     <p class="p">
       ${isClient
-        ? `Your session <strong>${escapeHtmlEmail(serviceTitle)}</strong> with <strong>${escapeHtmlEmail(expertName)}</strong> has been cancelled.`
-        : `The session <strong>${escapeHtmlEmail(serviceTitle)}</strong> with <strong>${escapeHtmlEmail(clientName)}</strong> has been cancelled.`}
+      ? `Your session <strong>${escapeHtmlEmail(serviceTitle)}</strong> with <strong>${escapeHtmlEmail(expertName)}</strong> has been cancelled.`
+      : `The session <strong>${escapeHtmlEmail(serviceTitle)}</strong> with <strong>${escapeHtmlEmail(clientName)}</strong> has been cancelled.`}
     </p>
 
     <div class="highlight-card">
@@ -1195,13 +1208,12 @@ export function renderBookingCancelledEmail(params: {
 Session: ${serviceTitle}
 Date & Time: ${booking.date} at ${booking.time}
 Reference: #${ref}
-${reason ? `Reason: ${reason}\n` : ''}${
-    isClient
+${reason ? `Reason: ${reason}\n` : ''}${isClient
       ? requiresAdminRefund
         ? `Refund Status: InstaPay refund request of ${refundAmount} ${currency} (${refundPercentage}%) has been sent to our admin team.`
         : `Eligible Refund: ${refundAmount} ${currency} (${refundPercentage}%).`
       : 'Your time slot has been released.'
-  }
+    }
 
 View Booking: ${bookingUrl}`
 

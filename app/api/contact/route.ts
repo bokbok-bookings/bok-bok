@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { sendTransactionalEmail } from '@/lib/email/mailer'
+import { emailLayout } from '@/lib/email/templates'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
@@ -89,38 +90,41 @@ export async function POST(request: Request) {
     const safeSubject = escapeHtml(customSubject || '—')
     const safeMessageHtml = escapeHtml(message).replace(/\n/g, '<br/>')
 
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${escapeHtml(subjectLine)}</title>
-</head>
-<body style="margin:0;padding:16px;background-color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#14243b;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:20px;border:1px solid #E2E8F0;overflow:hidden;">
-    <div style="background:#14243b;padding:24px 28px;text-align:center;">
-      <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:800;">Bok<span style="color:#FCAD35;">Bok</span></h1>
-      <p style="margin:4px 0 0;color:#94a3b8;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;">Contact · Recommendations &amp; Opinions</p>
-    </div>
-    <div style="padding:28px;">
-      <h2 style="margin:0 0 14px;font-size:18px;color:#14243b;">New Message Received</h2>
-      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;padding:16px;margin-bottom:20px;font-size:13px;">
-        <p style="margin:0 0 8px;"><strong>Category:</strong> ${safeTopic}</p>
-        <p style="margin:0 0 8px;"><strong>From:</strong> ${safeName}</p>
-        <p style="margin:0 0 8px;"><strong>Email:</strong> <a href="mailto:${safeEmail}" style="color:#2855C5;">${safeEmail}</a></p>
-        ${safePhone ? `<p style="margin:0 0 8px;"><strong>Phone / WhatsApp:</strong> ${safePhone}</p>` : ''}
-        <p style="margin:0;"><strong>Subject:</strong> ${safeSubject}</p>
+    const contentHtml = `
+      <h2 class="h1">New Contact Message Received</h2>
+      <div class="highlight-card">
+        <div class="meta-row">
+          <span class="meta-label">Category</span>
+          <span class="meta-val">${safeTopic}</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">From</span>
+          <span class="meta-val">${safeName}</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">Email</span>
+          <span class="meta-val"><a href="mailto:${safeEmail}" style="color: #FCAD35; font-weight: 600;">${safeEmail}</a></span>
+        </div>
+        ${safePhone ? `<div class="meta-row"><span class="meta-label">Phone / WhatsApp</span><span class="meta-val">${safePhone}</span></div>` : ''}
+        <div class="meta-row">
+          <span class="meta-label">Subject</span>
+          <span class="meta-val">${safeSubject}</span>
+        </div>
       </div>
-      <div style="background:#ffffff;border:1px solid #E2E8F0;border-radius:14px;padding:16px;font-size:14px;line-height:1.65;color:#1e293b;">
-        <p style="margin:0 0 8px;font-size:11px;font-weight:700;text-transform:uppercase;color:#64748b;">Message</p>
+      <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;padding:16px;font-size:14px;line-height:1.65;color:#142D4E;">
+        <p style="margin:0 0 8px;font-size:11px;font-weight:700;text-transform:uppercase;color:#142D4E;opacity:0.75;">Message</p>
         <div>${safeMessageHtml}</div>
       </div>
-      <p style="margin:20px 0 0;font-size:12px;color:#64748b;">
-        Reply directly to this email to respond to <strong>${safeName}</strong> (${safeEmail}).
+      <p class="p" style="margin:20px 0 0;font-size:12px;">
+        Reply directly to this email to respond to <strong>${safeName}</strong> (<a href="mailto:${safeEmail}" style="color: #FCAD35; font-weight: 600;">${safeEmail}</a>).
       </p>
-    </div>
-  </div>
-</body>
-</html>`
+    `
+
+    const html = emailLayout({
+      title: escapeHtml(subjectLine),
+      preheader: `New ${safeTopic} message from ${safeName}`,
+      contentHtml,
+    })
 
     const text = `New Bok Bok Contact / Recommendation Message
 
