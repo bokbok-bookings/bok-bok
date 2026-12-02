@@ -74,7 +74,7 @@ export async function sendTransactionalEmail(options: SendEmailOptions): Promise
   const emailLogsCol = await getEmailLogsCollection()
   const bookingObjectId = options.bookingId ? new ObjectId(options.bookingId) : undefined
 
-  const fromEmail = process.env.SMTP_FROM || 'Bok Bok <notifications@bokbok.app>'
+  const fromEmail = process.env.SMTP_FROM || 'Bok Bok <bookings@bokboknetwork.com>'
   const recipient = options.recipientName
     ? `"${options.recipientName}" <${options.recipientEmail}>`
     : options.recipientEmail
@@ -127,10 +127,11 @@ export async function sendTransactionalEmail(options: SendEmailOptions): Promise
     }
   }
 
+  const defaultReplyTo = process.env.SMTP_REPLY_TO || 'bokbok.bookings@gmail.com'
   const mailPayload = {
     from: fromEmail,
     to: recipient,
-    ...(options.replyTo ? { replyTo: options.replyTo } : {}),
+    replyTo: options.replyTo || defaultReplyTo,
     subject: options.subject,
     html: options.html,
     text: options.text,
@@ -229,7 +230,7 @@ export async function processEmailRetries(): Promise<number> {
 
     const newAttempts = (log.attempts || 1) + 1
     try {
-      const fromEmail = process.env.SMTP_FROM || 'Bok Bok <notifications@bokbok.app>'
+      const fromEmail = process.env.SMTP_FROM || 'Bok Bok <bookings@bokboknetwork.com>'
       const info = await transporter.sendMail({
         from: fromEmail,
         to: log.recipientEmail,
