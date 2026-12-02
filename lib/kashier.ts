@@ -185,7 +185,7 @@ export async function createPaymentSession(
     const fallbackBase =
       (process.env.KASHIER_WEBHOOK_URL?.startsWith('https://') ? process.env.KASHIER_WEBHOOK_URL : null) ||
       (process.env.NEXT_PUBLIC_APP_URL?.startsWith('https://') ? process.env.NEXT_PUBLIC_APP_URL : null) ||
-      'https://bok-bok-sandy.vercel.app'
+      'https://bokboknetwork.com'
     merchantRedirect = merchantRedirect.replace(/^http:\/\/[^/]+/, fallbackBase.replace(/\/$/, ''))
   }
 

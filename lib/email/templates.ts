@@ -1,14 +1,16 @@
 import type { BookingDoc, ExpertDoc } from '@/lib/db'
 
 function getEmailLogoUrl(): string {
+  if (process.env.EMAIL_LOGO_URL) {
+    return process.env.EMAIL_LOGO_URL
+  }
   const rawBase =
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.APP_URL ||
-    process.env.KASHIER_WEBHOOK_URL ||
-    'https://bok-bok-sandy.vercel.app'
-  const base = /localhost|127\.0\.0\.1/i.test(rawBase)
-    ? (process.env.KASHIER_WEBHOOK_URL || 'https://bok-bok-sandy.vercel.app')
-    : rawBase
+    'https://bokboknetwork.com'
+  // Email clients (Gmail, Apple Mail, Outlook) cannot fetch images from localhost or ngrok interstitial tunnels
+  const isNonPublicAssetHost = /localhost|127\.0\.0\.1|ngrok/i.test(rawBase)
+  const base = isNonPublicAssetHost ? 'https://bokboknetwork.com' : rawBase
   return `${base.replace(/\/$/, '')}/logo.PNG`
 }
 
@@ -31,6 +33,7 @@ export function emailLayout({
   <style>
     body { margin: 0; padding: 0; background-color: #FFFFFF; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #142D4E; }
     a { color: #FCAD35; text-decoration: underline; font-weight: 600; }
+    a.btn, a.btn:link, a.btn:visited { color: #142D4E !important; text-decoration: none !important; }
     .wrapper { width: 100%; max-width: 600px; margin: 0 auto; background-color: #FFFFFF; border-radius: 24px; border: 1px solid #E2E8F0; overflow: hidden; margin-top: 24px; margin-bottom: 24px; }
     .header { background-color: #FFFFFF; padding: 32px 32px 24px; text-align: center; border-bottom: 1px solid #E2E8F0; }
     .logo-img { display: block; margin: 0 auto; max-width: 160px; width: 150px; height: auto; border: 0; }
@@ -104,7 +107,7 @@ export function renderEmailVerificationEmail(params: {
     </p>
 
     <div style="text-align: center; margin: 32px 0;">
-      <a href="${verificationUrl}" target="_blank" class="btn">Verify Email Address</a>
+      <a href="${verificationUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Verify Email Address</a>
     </div>
 
     <div class="alert-box">
@@ -153,7 +156,7 @@ export function renderPasswordResetEmail(params: {
     </p>
 
     <div style="text-align: center; margin: 32px 0;">
-      <a href="${resetUrl}" target="_blank" class="btn">Reset Password</a>
+      <a href="${resetUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Reset Password</a>
     </div>
 
     <div class="alert-box">
@@ -220,7 +223,7 @@ export function renderEventRegistrationReceivedEmail(params: {
     </div>
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${bookingUrl}" target="_blank" class="btn">View Registration Status</a>
+      <a href="${bookingUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">View Registration Status</a>
     </div>
   `
 
@@ -272,7 +275,7 @@ export function renderEventWaitlistJoinedEmail(params: {
     }
     </div>
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${eventUrl}" target="_blank" class="btn">View Event Details</a>
+      <a href="${eventUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">View Event Details</a>
     </div>
   `
 
@@ -327,7 +330,7 @@ export function renderEventWaitlistPromotedEmail(params: {
     </div>
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${bookingUrl}" target="_blank" class="btn">Open Your Booking Hub</a>
+      <a href="${bookingUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Open Your Booking Hub</a>
     </div>
   `
 
@@ -446,7 +449,7 @@ export function renderBookingReceivedEmail(params: {
 
     ${bookingUrl
       ? `<div style="text-align: center; margin: 24px 0;">
-            <a href="${bookingUrl}" target="_blank" class="btn">${isAdmin ? 'Review & Verify Booking' : 'View Booking Details'}</a>
+            <a href="${bookingUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">${isAdmin ? 'Review & Verify Booking' : 'View Booking Details'}</a>
           </div>`
       : ''
     }
@@ -546,7 +549,7 @@ export function renderBookingConfirmationEmail(params: CommonEmailParams & {
 
     ${rescheduleUrl ? `
       <div style="text-align: center; margin: 24px 0;">
-        <a href="${rescheduleUrl}" target="_blank" class="btn">
+        <a href="${rescheduleUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">
           Open Booking Page
         </a>
         <p style="margin: 10px 0 0; font-size: 11px; color: #8b94a1; word-break: break-all;">
@@ -619,7 +622,7 @@ export function renderMeetLinkUpdatedEmail(params: CommonEmailParams & {
     </div>
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${meetLink}" target="_blank" class="btn btn-meet">Open Updated Google Meet</a>
+      <a href="${meetLink}" target="_blank" class="btn btn-meet" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Open Updated Google Meet</a>
     </div>
 
     ${rescheduleUrl ? `
@@ -680,7 +683,7 @@ export function renderMissingMeetLinkAlertEmail(params: CommonEmailParams & {
     </div>
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${dashboardUrl}" target="_blank" class="btn">Add Google Meet Link in Dashboard</a>
+      <a href="${dashboardUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Add Google Meet Link in Dashboard</a>
     </div>
   `
 
@@ -755,7 +758,7 @@ export function renderDayOfReminderEmail(params: CommonEmailParams & {
 
     ${rescheduleUrl ? `
       <div style="text-align: center; margin: 24px 0;">
-        <a href="${rescheduleUrl}" target="_blank" class="btn">
+        <a href="${rescheduleUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">
           Open Booking Page
         </a>
         <p style="margin: 10px 0 0; font-size: 11px; color: #8b94a1; word-break: break-all;">
@@ -822,7 +825,7 @@ export function renderBeforeSessionReminderEmail(params: CommonEmailParams & {
     </div>
 
     <div style="text-align: center; margin: 28px 0;">
-      <a href="${meetLink}" target="_blank" class="btn btn-meet" style="font-size: 16px; padding: 16px 36px;">
+      <a href="${meetLink}" target="_blank" class="btn btn-meet" style="background-color: #FCAD35; color: #142D4E; text-decoration: none; font-size: 16px; padding: 16px 36px;">
         Join Google Meet Now
       </a>
     </div>
@@ -885,7 +888,7 @@ export function renderRescheduleConfirmedEmail(params: CommonEmailParams & {
 
     ${meetLink ? `
       <div style="text-align: center; margin: 24px 0;">
-        <a href="${meetLink}" target="_blank" class="btn btn-meet">Open Google Meet</a>
+        <a href="${meetLink}" target="_blank" class="btn btn-meet" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Open Google Meet</a>
       </div>
     ` : ''}
 
@@ -951,7 +954,7 @@ export function renderAttendancePromptEmail(params: CommonEmailParams & {
     </div>
 
     <div style="text-align: center; margin: 28px 0;">
-      <a href="${attendanceUrl}" target="_blank" class="btn">Confirm Session Attendance</a>
+      <a href="${attendanceUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Confirm Session Attendance</a>
     </div>
 
     <p class="p" style="font-size: 12px; color: #8b94a1; text-align: center;">
@@ -1013,7 +1016,7 @@ export function renderAttendanceDisputeAdminEmail(params: CommonEmailParams & {
     </div>
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${adminDisputeUrl}" target="_blank" class="btn btn-secondary">Review &amp; Resolve Dispute</a>
+      <a href="${adminDisputeUrl}" target="_blank" class="btn btn-secondary" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Review &amp; Resolve Dispute</a>
     </div>
   `
 
@@ -1073,7 +1076,7 @@ export function renderReviewInviteEmail(params: CommonEmailParams & {
     </div>
 
     <div style="text-align: center; margin: 28px 0;">
-      <a href="${reviewUrl}" target="_blank" class="btn">Rate &amp; Review Your Session</a>
+      <a href="${reviewUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Rate &amp; Review Your Session</a>
     </div>
 
     <p class="p" style="font-size: 13px; color: #637084;">
@@ -1199,7 +1202,7 @@ export function renderBookingCancelledEmail(params: {
     ${refundBlock}
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${bookingUrl}" target="_blank" class="btn">View Booking Details</a>
+      <a href="${bookingUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">View Booking Details</a>
     </div>
   `
 
@@ -1305,7 +1308,7 @@ export function renderAdminRefundRequestEmail(params: {
     </div>
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${adminBookingsUrl}" target="_blank" class="btn">Review &amp; Process Refund in Admin</a>
+      <a href="${adminBookingsUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">Review &amp; Process Refund in Admin</a>
     </div>
   `
 
@@ -1373,7 +1376,7 @@ export function renderRefundProcessedEmail(params: {
     </div>
 
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${bookingUrl}" target="_blank" class="btn">View Booking Details</a>
+      <a href="${bookingUrl}" target="_blank" class="btn" style="background-color: #FCAD35; color: #142D4E; text-decoration: none;">View Booking Details</a>
     </div>
   `
 

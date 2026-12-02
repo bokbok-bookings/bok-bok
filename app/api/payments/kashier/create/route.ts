@@ -507,7 +507,7 @@ function resolveKashierUrls(request: Request, locale: string, reference: string)
     (process.env.KASHIER_WEBHOOK_URL?.startsWith('https://') ? process.env.KASHIER_WEBHOOK_URL : null) ||
     (rawOrigin.startsWith('https://') ? rawOrigin : null) ||
     (process.env.NEXT_PUBLIC_APP_URL?.startsWith('https://') ? process.env.NEXT_PUBLIC_APP_URL : null) ||
-    'https://bok-bok-sandy.vercel.app'
+    'https://bokboknetwork.com'
 
   const cleanDomain = publicDomain.replace(/\/$/, '').replace(/\/api\/payments\/kashier\/webhook$/, '')
   const merchantRedirect = `${cleanDomain}/api/payments/kashier/return?locale=${locale}&ref=${reference}`
