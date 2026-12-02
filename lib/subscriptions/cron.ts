@@ -188,7 +188,10 @@ export async function processSubscriptionCycle(
     const periodStart = claimed.currentPeriodEnd
     const periodEnd = nextPeriodEnd(periodStart)
     const amountEGP = claimed.priceEGP || PRO_PRICE_EGP
-    const orderRef = buildSubscriptionOrderRef(claimed.expertId.toString(), 'renewal', periodStart, '1')
+    // Let buildSubscriptionOrderRef add a unique random suffix so two different periods
+    // on the same UTC date never collide on the `reference` unique index.
+    // Period-level idempotency is enforced by `sub_renewal_period_unique` on (subscriptionId, periodStart, kind).
+    const orderRef = buildSubscriptionOrderRef(claimed.expertId.toString(), 'renewal', periodStart)
 
     // Insert idempotent renewal invoice (unique index on subscriptionId + periodStart + kind='renewal')
     const invoiceId = new ObjectId()
@@ -208,9 +211,11 @@ export async function processSubscriptionCycle(
         updatedAt: now,
       })
     } catch (err: any) {
-      // Duplicate key (11000) -> already invoiced for this period; release lock & skip
+      // Duplicate key (11000) on sub_renewal_period_unique -> already invoiced for this period; release lock & skip
       await subsCol.updateOne({ _id: claimed._id }, { $unset: { renewalLockUntil: '' } })
-      if (err?.code === 11000) continue
+      if (err?.code === 11000 && String(err?.message || '').includes('sub_renewal_period_unique')) {
+        continue
+      }
       summary.errors.push(`Invoice insert error for ${claimed.expertId}: ${err?.message}`)
       continue
     }

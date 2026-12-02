@@ -11,6 +11,7 @@ import {
   getPaymentSession,
   getPaymentSessionPayment,
   listSavedTokens,
+  voidKashierOrder,
   resolveFailureReason,
 } from '@/lib/kashier'
 import { encryptCardToken } from '@/lib/subscriptions/crypto'
@@ -239,6 +240,27 @@ export async function confirmSubscriptionPayment(params: {
       },
     )
 
+    // Automatically void / release the temporary EGP 1 card-verification hold so the expert isn't charged
+    let voidedHold = false
+    if (invoice.amountEGP <= 1) {
+      const kashierOrderId =
+        sessionPaymentDetails?.orderId ||
+        params.eventData?.orderId ||
+        params.queriedSession?.orderId
+      const targetTxId =
+        params.transactionId ||
+        sessionPaymentDetails?.targetTransactionId ||
+        params.eventData?.transactionId
+      if (kashierOrderId) {
+        const voidRes = await voidKashierOrder({
+          orderId: String(kashierOrderId),
+          amount: invoice.amountEGP,
+          ...(targetTxId ? { targetTransactionId: String(targetTxId) } : {}),
+        })
+        voidedHold = voidRes.ok
+      }
+    }
+
     await logSubscriptionEvent({
       expertId: sub.expertId,
       subscriptionId: sub._id,
@@ -248,11 +270,12 @@ export async function confirmSubscriptionPayment(params: {
       fromStatus,
       toStatus: updateSet.status || sub.status,
       amountEGP: invoice.amountEGP,
-      message: `Saved card updated${cardInfo.maskedCard ? ` (${cardInfo.maskedCard})` : ''}`,
+      message: `Saved card updated${cardInfo.maskedCard ? ` (${cardInfo.maskedCard})` : ''}${voidedHold ? ' · EGP 1 verification hold voided' : ''}`,
       metadata: {
         reference: invoice.reference,
         transactionId: params.transactionId,
         hasAgreementId: Boolean(cardInfo.agreementId),
+        voidedHold,
       },
     })
 

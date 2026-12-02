@@ -14,6 +14,8 @@ import {
   RotateCcw,
   XCircle,
   ShieldCheck,
+  X,
+  ExternalLink,
 } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/language-context'
 import {
@@ -59,6 +61,11 @@ export function BillingManager() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
+  const [checkoutModal, setCheckoutModal] = useState<{
+    sessionUrl: string
+    reference: string
+    kind: 'initial' | 'card_update'
+  } | null>(null)
 
   const loadSubscription = useCallback(async () => {
     try {
@@ -79,6 +86,92 @@ export function BillingManager() {
   useEffect(() => {
     loadSubscription()
   }, [loadSubscription])
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const payload = event.data
+      if (!payload || payload.type !== 'BOKBOK_SUBSCRIPTION_CHECKOUT_DONE') return
+      setCheckoutModal(null)
+      setActionLoading(null)
+      if (payload.status === 'success') {
+        setMessage({
+          type: 'success',
+          text:
+            payload.kind === 'card' || payload.kind === 'card_update'
+              ? isAr
+                ? 'تم تحديث بطاقة الدفع بنجاح وتم إلغاء حجز التحقق (1 ج.م) تلقائياً.'
+                : 'Payment card updated successfully! The EGP 1 verification hold has been automatically released.'
+              : isAr
+                ? 'تم تفعيل اشتراك BokBok Pro بنجاح! يمكنك الآن تقديم خدماتك في الخليج والعالم.'
+                : 'Your BokBok Pro subscription is now active! You can now sell across GCC & Global markets.',
+        })
+      } else {
+        setMessage({
+          type: 'error',
+          text: isAr
+            ? 'لم تكتمل عملية الدفع. لم يتم خصم أي مبلغ، يمكنك المحاولة مرة أخرى.'
+            : 'Payment was not completed. No charge was applied — you can try again anytime.',
+        })
+      }
+      loadSubscription()
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [isAr, loadSubscription])
+
+  // Poll payment status while iframe modal is open so the modal closes automatically
+  // without relying on Kashier's redirect (works on localhost and production alike).
+  useEffect(() => {
+    if (!checkoutModal?.reference) return
+    let stopped = false
+    const interval = setInterval(async () => {
+      if (stopped) return
+      try {
+        const res = await fetch(
+          `/api/dashboard/subscription/status?reference=${encodeURIComponent(checkoutModal.reference)}`,
+          { cache: 'no-store' },
+        )
+        const json = await res.json()
+        if (stopped || !json?.success) return
+        if (json.status === 'paid') {
+          stopped = true
+          clearInterval(interval)
+          const completedKind = checkoutModal.kind
+          setCheckoutModal(null)
+          setMessage({
+            type: 'success',
+            text:
+              completedKind === 'card_update'
+                ? isAr
+                  ? 'تم تحديث بطاقة الدفع بنجاح وتم إلغاء حجز التحقق (1 ج.م) تلقائياً.'
+                  : 'Payment card updated successfully! The EGP 1 verification hold has been automatically released.'
+                : isAr
+                  ? 'تم تفعيل اشتراك BokBok Pro بنجاح! يمكنك الآن تقديم خدماتك في الخليج والعالم.'
+                  : 'Your BokBok Pro subscription is now active! You can now sell across GCC & Global markets.',
+          })
+          loadSubscription()
+        } else if (json.status === 'failed') {
+          stopped = true
+          clearInterval(interval)
+          setCheckoutModal(null)
+          setMessage({
+            type: 'error',
+            text: isAr
+              ? 'لم تكتمل عملية الدفع. لم يتم خصم أي مبلغ، يمكنك المحاولة مرة أخرى.'
+              : 'Payment was not completed. No charge was applied — you can try again anytime.',
+          })
+          loadSubscription()
+        }
+      } catch {
+        // Keep polling on transient network error
+      }
+    }, 2500)
+
+    return () => {
+      stopped = true
+      clearInterval(interval)
+    }
+  }, [checkoutModal, isAr, loadSubscription])
 
   useEffect(() => {
     if (checkoutParam === 'success') {
@@ -105,13 +198,14 @@ export function BillingManager() {
       const res = await fetch('/api/dashboard/subscription/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display: isAr ? 'ar' : 'en' }),
+        body: JSON.stringify({ display: isAr ? 'ar' : 'en', embed: true }),
       })
       const json = await res.json()
       if (!res.ok || !json.success || !json.sessionUrl) {
         throw new Error(json.error || 'Could not start checkout')
       }
-      window.location.href = json.sessionUrl
+      setCheckoutModal({ sessionUrl: json.sessionUrl, reference: json.reference, kind: 'initial' })
+      setActionLoading(null)
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message })
       setActionLoading(null)
@@ -125,13 +219,14 @@ export function BillingManager() {
       const res = await fetch('/api/dashboard/subscription/card', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display: isAr ? 'ar' : 'en' }),
+        body: JSON.stringify({ display: isAr ? 'ar' : 'en', embed: true }),
       })
       const json = await res.json()
       if (!res.ok || !json.success || !json.sessionUrl) {
         throw new Error(json.error || 'Could not start card update')
       }
-      window.location.href = json.sessionUrl
+      setCheckoutModal({ sessionUrl: json.sessionUrl, reference: json.reference, kind: 'card_update' })
+      setActionLoading(null)
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message })
       setActionLoading(null)
@@ -525,6 +620,69 @@ export function BillingManager() {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {/* In-Page Embedded Kashier Checkout Modal */}
+      {checkoutModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-5"
+          onClick={() => setCheckoutModal(null)}
+        >
+          <div
+            className="w-full max-w-xl h-[86vh] max-h-[720px] flex flex-col rounded-2xl bg-white shadow-2xl border border-border overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-primary px-5 py-3.5 text-white flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-extrabold flex items-center gap-2">
+                  <CreditCard className="h-4 w-4 text-accent" />
+                  {checkoutModal.kind === 'card_update'
+                    ? isAr
+                      ? 'تحديث بطاقة الدفع'
+                      : 'Update Payment Card'
+                    : isAr
+                      ? 'الاشتراك في BokBok Pro'
+                      : 'Upgrade to BokBok Pro'}
+                </h3>
+                {checkoutModal.kind === 'card_update' && (
+                  <p className="text-[11px] text-white/75 mt-0.5">
+                    {isAr
+                      ? 'حجز مؤقت بقيمة 1 ج.م للتحقق من البطاقة ويُلغى تلقائياً فوراً.'
+                      : 'Temporary EGP 1 authorization hold — automatically voided once verified.'}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={checkoutModal.sessionUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={isAr ? 'فتح في نافذة جديدة' : 'Open in new tab'}
+                  className="rounded-lg p-1.5 text-white/75 hover:bg-white/15 hover:text-white transition"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setCheckoutModal(null)}
+                  className="rounded-lg p-1.5 text-white/75 hover:bg-white/15 hover:text-white transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 bg-white relative">
+              <iframe
+                src={checkoutModal.sessionUrl}
+                title="Kashier Secure Checkout"
+                className="w-full h-full border-0"
+                sandbox="allow-forms allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                allow="payment *"
+              />
+            </div>
+          </div>
         </div>
       )}
 

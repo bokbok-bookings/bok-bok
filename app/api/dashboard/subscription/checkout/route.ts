@@ -44,6 +44,7 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({}))
     const display: 'en' | 'ar' = body.display === 'ar' ? 'ar' : 'en'
+    const embed = Boolean(body.embed)
 
     const expertOid = toObjectId(session.expertId)
     const userOid = toObjectId(session.userId)
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
     const orderRef = buildSubscriptionOrderRef(session.expertId, 'initial', now)
     const origin =
       process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || new URL(request.url).origin
-    const merchantRedirect = `${origin}/api/payments/kashier/subscription-return`
+    const merchantRedirect = `${origin}/api/payments/kashier/subscription-return${embed ? '?embed=1&kind=initial' : ''}`
 
     const kashierSession = await createSubscriptionSession({
       order: orderRef,

@@ -39,6 +39,7 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({}))
     const display: 'en' | 'ar' = body.display === 'ar' ? 'ar' : 'en'
+    const embed = Boolean(body.embed)
 
     const expertOid = toObjectId(session.expertId)
     const userOid = toObjectId(session.userId)
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
     const orderRef = buildSubscriptionOrderRef(session.expertId, 'card_update', now)
     const origin =
       process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || new URL(request.url).origin
-    const merchantRedirect = `${origin}/api/payments/kashier/subscription-return`
+    const merchantRedirect = `${origin}/api/payments/kashier/subscription-return${embed ? '?embed=1&kind=card' : ''}`
 
     const kashierSession = await createSubscriptionSession({
       order: orderRef,
@@ -77,16 +78,18 @@ export async function POST(request: Request) {
       currency: 'EGP',
       merchantRedirect,
       display,
+      // Authorize-only hold for EGP 1 card verification (automatically voided once token is saved)
+      manualCapture: !isPastDue,
       description: isPastDue
-        ? 'BokBok Pro Card Update & Overdue Renewal (EGP 399)'
-        : 'BokBok Pro Card Update Verification (EGP 1)',
+        ? 'BokBok Pro Billing Card Renewal'
+        : 'BokBok Pro Billing Card Verification',
       customer: {
         reference: session.expertId,
         email: user.email,
         name: expert.name || user.displayName || user.email,
       },
       metaData: {
-        kind: 'subscription_card_update',
+        kind: 'subscription_card_change',
         expertId: session.expertId,
         subscriptionId: sub._id.toString(),
       },

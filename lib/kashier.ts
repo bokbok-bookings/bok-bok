@@ -304,9 +304,9 @@ export function isPaymentSuccessful(data: KashierSessionDetails | Record<string,
     typeof data.paymentStatus === 'string' ? data.paymentStatus.toUpperCase() : ''
   const responseCode = String(data.transactionResponseCode ?? data.responseCode ?? '').trim()
 
-  const successStatuses = new Set(['PAID', 'SUCCESS', 'APPROVED', 'CAPTURED', 'COMPLETED'])
+  const successStatuses = new Set(['PAID', 'SUCCESS', 'APPROVED', 'CAPTURED', 'COMPLETED', 'AUTHORIZED'])
 
-  if (successStatuses.has(status) || successStatuses.has(paymentStatus)) {
+  if (successStatuses.has(status) || successStatuses.has(paymentStatus) || data.hasSuccessfulAuthorization === true) {
     return true
   }
 
@@ -402,7 +402,7 @@ export function resolveFailureReason(
 
 export interface CreateSubscriptionSessionParams {
   order: string // "SUB-..."
-  amount: number // e.g. 399
+  amount: number // e.g. 399 or 1 (card verification)
   currency?: string // default 'EGP'
   merchantRedirect: string
   serverWebhook?: string
@@ -410,6 +410,7 @@ export interface CreateSubscriptionSessionParams {
   display?: 'en' | 'ar'
   description?: string
   expireMinutes?: number
+  manualCapture?: boolean // true for EGP 1 authorize-only card verification hold
   metaData?: Record<string, unknown>
 }
 
@@ -582,7 +583,9 @@ export async function createSubscriptionSession(
     type: 'one-time',
     allowedMethods: 'card',
     defaultMethod: 'card',
-    manualCapture: false,
+    manualCapture: Boolean(params.manualCapture),
+    brandColor: '#142D4E',
+    iframeBackgroundColor: '#FFFFFF',
     saveCard: 'forced',
     retrieveSavedCard: false,
     interactionSource: 'RECURRING',
@@ -852,5 +855,53 @@ export async function deleteSavedToken(token: string): Promise<boolean> {
   } catch (err) {
     console.warn('Kashier deleteSavedToken error:', err)
     return false
+  }
+}
+
+/**
+ * Void / release a Kashier order (used to immediately cancel EGP 1 card-verification holds).
+ * Per developers.kashier.io/docs/accept-payments/void: PUT /v3/orders/:orderId with apiOperation: "VOID".
+ */
+export async function voidKashierOrder(params: {
+  orderId: string
+  amount?: number
+  targetTransactionId?: string
+}): Promise<{ ok: boolean; raw?: Record<string, any> }> {
+  if (!params.orderId) return { ok: false }
+  const fepBaseUrl = getFepBaseUrl()
+  const secretKey = getSecretKey()
+
+  const body: Record<string, any> = {
+    apiOperation: 'VOID',
+  }
+  if (params.targetTransactionId || typeof params.amount === 'number') {
+    body.transaction = {
+      ...(typeof params.amount === 'number' ? { amount: params.amount } : {}),
+      ...(params.targetTransactionId ? { targetTransactionId: params.targetTransactionId } : {}),
+    }
+  }
+
+  try {
+    const response = await fetch(
+      `${fepBaseUrl}/v3/orders/${encodeURIComponent(params.orderId)}`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: secretKey,
+          accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      },
+    )
+    const raw = (await response.json().catch(() => ({}))) as Record<string, any>
+    const ok =
+      response.ok &&
+      (String(raw?.status || '').toUpperCase() === 'SUCCESS' ||
+        String(raw?.response?.result || '').toUpperCase() === 'SUCCESS')
+    return { ok, raw }
+  } catch (err) {
+    console.warn('Kashier voidKashierOrder error:', err)
+    return { ok: false }
   }
 }

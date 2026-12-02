@@ -30,9 +30,43 @@ export async function GET(request: Request) {
   const cardDataToken = sp.get('cardDataToken') || sp.get('cardToken') || ''
   const maskedCard = sp.get('maskedCard') || ''
   const cardBrand = sp.get('cardBrand') || ''
+  const orderId = sp.get('orderId') || ''
+  const embed = sp.get('embed') === '1'
+  const kind = sp.get('kind') || 'initial'
 
   const baseOrigin =
     process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || url.origin
+
+  const respondOutcome = (outcome: 'success' | 'failed' | 'error') => {
+    const redirectUrl = `${baseOrigin}/dashboard/billing?checkout=${outcome}&kind=${encodeURIComponent(kind)}`
+    if (embed) {
+      const html = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>BokBok Billing</title></head>
+<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;color:#142D4E;background:#F8FAFC;">
+  <div style="text-align:center;padding:24px;">
+    <p style="font-weight:700;font-size:15px;">${outcome === 'success' ? 'Done! Updating your billing...' : 'Payment was not completed.'}</p>
+  </div>
+  <script>
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'BOKBOK_SUBSCRIPTION_CHECKOUT_DONE', status: '${outcome}', kind: '${kind.replace(/[^a-z_]/gi, '')}' }, '*');
+      } else {
+        window.location.href = ${JSON.stringify(redirectUrl)};
+      }
+    } catch (e) {
+      window.location.href = ${JSON.stringify(redirectUrl)};
+    }
+  </script>
+</body>
+</html>`
+      return new NextResponse(html, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    }
+    return NextResponse.redirect(redirectUrl)
+  }
 
   try {
     const invoicesCol = await getSubscriptionInvoicesCollection()
@@ -48,6 +82,7 @@ export async function GET(request: Request) {
       cardDataToken,
       maskedCard,
       cardBrand,
+      orderId,
       merchantOrderId: orderRef,
     }
 
@@ -75,7 +110,7 @@ export async function GET(request: Request) {
         queriedSession,
         actor: 'expert',
       })
-      return NextResponse.redirect(`${baseOrigin}/dashboard/billing?checkout=success`)
+      return respondOutcome('success')
     }
 
     await failSubscriptionPayment({
@@ -84,9 +119,9 @@ export async function GET(request: Request) {
       reason: paymentStatus || queriedSession?.declinedReason || 'FAILED',
       actor: 'expert',
     })
-    return NextResponse.redirect(`${baseOrigin}/dashboard/billing?checkout=failed`)
+    return respondOutcome('failed')
   } catch (err) {
     console.error('[Subscription Return Error]:', err)
-    return NextResponse.redirect(`${baseOrigin}/dashboard/billing?checkout=error`)
+    return respondOutcome('error')
   }
 }
