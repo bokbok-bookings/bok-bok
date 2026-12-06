@@ -145,8 +145,31 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
   const [showExternalModal, setShowExternalModal] = useState(false)
   const [savingExternal, setSavingExternal] = useState(false)
   const [expertServices, setExpertServices] = useState<
-    Array<{ _id: string; title?: { en: string; ar: string }; durationMinutes?: number; price?: number; currency?: string }>
+    Array<{
+      _id: string
+      title?: { en: string; ar: string }
+      durationMinutes?: number
+      price?: number
+      currency?: string
+      pricing?: { baseCurrency?: string; prices?: Record<string, number> }
+    }>
   >([])
+
+  const resolveServicePrice = (s: {
+    price?: number
+    currency?: string
+    pricing?: { baseCurrency?: string; prices?: Record<string, number> }
+  }) => {
+    const baseCur = s.pricing?.baseCurrency || s.currency || 'EGP'
+    const prices = s.pricing?.prices
+    const amount =
+      prices?.[baseCur] ??
+      prices?.EGP ??
+      (prices ? Object.values(prices).find((v) => typeof v === 'number') : undefined) ??
+      s.price ??
+      0
+    return { amount: Number(amount) || 0, currency: baseCur }
+  }
   const [extSource, setExtSource] = useState<ExternalBookingSource>('whatsapp')
   const [extCustomSource, setExtCustomSource] = useState('')
   const [extServiceId, setExtServiceId] = useState('')
@@ -2404,20 +2427,24 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                     setExtServiceId(id)
                     const match = expertServices.find((s) => s._id === id)
                     if (match) {
+                      const resolved = resolveServicePrice(match)
                       setExtServiceTitle((isAr ? match.title?.ar || match.title?.en : match.title?.en || match.title?.ar) || '')
                       if (match.durationMinutes) setExtDuration(String(match.durationMinutes))
-                      if (typeof match.price === 'number') setExtAmount(String(match.price))
-                      if (match.currency) setExtCurrency(match.currency)
+                      setExtAmount(String(resolved.amount))
+                      setExtCurrency(resolved.currency)
                     }
                   }}
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 >
                   <option value="">{locale('Custom session title...', 'عنوان جلسة مخصص...')}</option>
-                  {expertServices.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {(isAr ? s.title?.ar || s.title?.en : s.title?.en || s.title?.ar) || locale('Service', 'خدمة')} ({s.price ?? 0} {currencyLabel(s.currency)})
-                    </option>
-                  ))}
+                  {expertServices.map((s) => {
+                    const resolved = resolveServicePrice(s)
+                    return (
+                      <option key={s._id} value={s._id}>
+                        {(isAr ? s.title?.ar || s.title?.en : s.title?.en || s.title?.ar) || locale('Service', 'خدمة')} ({resolved.amount} {currencyLabel(resolved.currency)})
+                      </option>
+                    )
+                  })}
                 </select>
               </div>
               <div>
