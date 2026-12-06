@@ -100,9 +100,8 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
 
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed inset-y-0 start-0 z-50 w-64 shrink-0 bg-white border-e border-[#E2E8F0] flex flex-col transition-transform duration-200 md:sticky md:top-0 md:h-screen md:max-h-screen md:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : isAr ? 'translate-x-full' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 start-0 z-50 w-64 shrink-0 bg-white border-e border-[#E2E8F0] flex flex-col transition-transform duration-200 md:sticky md:top-0 md:h-screen md:max-h-screen md:translate-x-0 ${mobileOpen ? 'translate-x-0' : isAr ? 'translate-x-full' : '-translate-x-full'
+          }`}
       >
         {/* Brand Header */}
         <div className="p-6 border-b border-[#E2E8F0] flex items-center justify-between">
@@ -143,10 +142,10 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
               <span className="text-[#8b94a1]">{locale('Status:', 'الحالة:')}</span>
               <span
                 className={`font-bold ${user.status === 'approved'
-                    ? 'text-emerald-700'
-                    : user.status === 'pending_review'
-                      ? 'text-amber-700'
-                      : 'text-neutral-500'
+                  ? 'text-emerald-700'
+                  : user.status === 'pending_review'
+                    ? 'text-amber-700'
+                    : 'text-neutral-500'
                   }`}
               >
                 {user.status === 'approved'
@@ -173,8 +172,8 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
                 href={localeHref(item.href)}
                 onClick={() => setMobileOpen(false)}
                 className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${isActive
-                    ? 'bg-[#14243b] text-white'
-                    : 'text-[#637084] hover:bg-[#F8FAFC] hover:text-[#14243b]'
+                  ? 'bg-[#14243b] text-white'
+                  : 'text-[#637084] hover:bg-[#F8FAFC] hover:text-[#14243b]'
                   }`}
               >
                 <span>{item.name}</span>
@@ -201,6 +200,16 @@ export function DashboardShell({ children, user }: DashboardShellProps) {
               <span className="text-[10px] text-[#8b94a1]">↗</span>
             </Link>
           )}
+
+
+          <Link
+            href={localeHref('/experts')}
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-[#637084] hover:bg-[#F8FAFC] hover:text-[#14243b]"
+          >
+            <span>{locale('View the Market', 'تصفح السوق')}</span>
+            <span className="text-[10px] text-[#8b94a1]">↗</span>
+          </Link>
 
           <button
             type="button"
