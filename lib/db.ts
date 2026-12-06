@@ -293,11 +293,11 @@ export interface ServiceDoc {
   _id: ObjectId
   expertId: ObjectId // Native BSON ObjectId!
   slug?: string // Unique URL-friendly slug (e.g. 'product-strategy-roadmap-deep-dive')
-  thumbnailUrl?: string
-  title: LocalizedText
-  description: LocalizedText
+  thumbnailUrl?: string // Requires admin re-review when edited by expert
+  title: LocalizedText // Requires admin re-review when edited by expert
+  description: LocalizedText // Requires admin re-review when edited by expert
   intendedAudience?: LocalizedText
-  whatYouWillGet?: Array<LocalizedText | string>
+  whatYouWillGet?: Array<LocalizedText | string> // Requires admin re-review when edited by expert
   intakeQuestions?: ServiceIntakeQuestion[]
   adultsOnly?: boolean
   minimumAge?: number
@@ -324,6 +324,15 @@ export interface ServiceDoc {
   sortOrder: number
   approvalStatus?: ServiceApprovalStatus
   rejectionReason?: string
+  hasPendingEdit?: boolean
+  pendingEdit?: {
+    thumbnailUrl?: string
+    title?: LocalizedText
+    description?: LocalizedText
+    whatYouWillGet?: Array<LocalizedText | string>
+    submittedAt?: Date
+  } | null
+  pendingEditRejectionReason?: string | null
   approvedAt?: Date
   approvedBy?: ObjectId
   isStructuredVocationalProgramme?: boolean

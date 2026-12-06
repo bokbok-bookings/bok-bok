@@ -72,7 +72,7 @@ export default function AdminOverviewPage() {
       let pendingSrvCount = 0
       if (srvJson.success) {
         pendingSrvCount = (srvJson.data || []).filter(
-          (s: any) => s.approvalStatus === 'pending'
+          (s: any) => s.approvalStatus === 'pending' || Boolean(s.hasPendingEdit)
         ).length
       }
 

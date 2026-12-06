@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { ObjectId } from 'mongodb'
 import {
   getExpertUpcomingDays,
+  getExpertUpcomingDaysWithFirstSlots,
   getExpertSlotsForDate,
   createExpertBooking,
   getCanonicalExpertId,
@@ -45,30 +46,60 @@ export async function GET(request: Request) {
       searchParams.get('expertId') ||
       searchParams.get('expertSlug') ||
       '6708a0000000000000000001'
-    const expertId = await getCanonicalExpertId(rawExpertId)
     const duration = parseInt(searchParams.get('duration') || '30', 10)
     const breakAfter = parseInt(searchParams.get('breakAfter') || '0', 10)
     const serviceId = searchParams.get('serviceId')
 
-    let minNoticeHours = 0
-    if (searchParams.has('minNoticeHours')) {
-      minNoticeHours = parseInt(searchParams.get('minNoticeHours') || '24', 10)
-    } else if (serviceId && serviceId !== 'default') {
-      try {
-        const servicesCol = await getServicesCollection()
-        const sDoc = await servicesCol.findOne({ _id: toObjectId(serviceId) })
-        if (sDoc && sDoc.minNoticeHours !== undefined) {
-          minNoticeHours = Math.max(0, Number(sDoc.minNoticeHours))
-        } else if (sDoc) {
-          minNoticeHours = 0
+    // Resolve canonical expertId & service minNoticeHours in parallel
+    const [expertId, resolvedMinNotice] = await Promise.all([
+      getCanonicalExpertId(rawExpertId),
+      (async () => {
+        if (searchParams.has('minNoticeHours')) {
+          return parseInt(searchParams.get('minNoticeHours') || '24', 10)
         }
-      } catch (err) {
-        // fallback
-      }
-    }
+        if (serviceId && serviceId !== 'default') {
+          try {
+            const servicesCol = await getServicesCollection()
+            const sDoc = await servicesCol.findOne(
+              { _id: toObjectId(serviceId) },
+              { projection: { minNoticeHours: 1 } },
+            )
+            if (sDoc && sDoc.minNoticeHours !== undefined) {
+              return Math.max(0, Number(sDoc.minNoticeHours))
+            }
+          } catch {
+            // fallback
+          }
+        }
+        return 0
+      })(),
+    ])
+    const minNoticeHours = resolvedMinNotice
 
     if (action === 'days') {
       const count = parseInt(searchParams.get('count') || '90', 10)
+      const includeFirstSlots =
+        searchParams.get('includeFirstSlots') === '1' ||
+        searchParams.get('includeFirstSlots') === 'true'
+
+      if (includeFirstSlots) {
+        const { days, firstDate, firstSlots } = await getExpertUpcomingDaysWithFirstSlots(
+          expertId,
+          count,
+          duration,
+          breakAfter,
+          minNoticeHours,
+        )
+        return NextResponse.json({
+          success: true,
+          expertId,
+          days,
+          firstDate,
+          firstSlots,
+          minNoticeHours,
+        })
+      }
+
       const days = await getExpertUpcomingDays(expertId, count, duration, minNoticeHours)
       return NextResponse.json({ success: true, expertId, days, minNoticeHours })
     }

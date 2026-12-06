@@ -138,7 +138,47 @@ export async function PATCH(request: Request) {
       updatedAt: new Date(),
     }
 
-    if (action === 'approve') {
+    if (action === 'approve_edit') {
+      if (!existing.hasPendingEdit || !existing.pendingEdit) {
+        return NextResponse.json(
+          { success: false, error: 'No pending edit request found for this service.' },
+          { status: 400 }
+        )
+      }
+      const pe = existing.pendingEdit
+      const nextTitle = pe.title || existing.title
+      const nextDesc = pe.description || existing.description
+      const combinedText = [
+        nextTitle?.en || '',
+        nextTitle?.ar || '',
+        nextDesc?.en || '',
+        nextDesc?.ar || '',
+        ...(existing.tags || []),
+      ].join(' ')
+
+      const excludedCheck = detectExcludedService(combinedText)
+      if (excludedCheck.excluded) {
+        return NextResponse.json(
+          { success: false, error: `Cannot approve edit: ${excludedCheck.reason}` },
+          { status: 400 }
+        )
+      }
+
+      if (pe.title) updateDoc.title = pe.title
+      if (pe.description) updateDoc.description = pe.description
+      if (pe.whatYouWillGet !== undefined) updateDoc.whatYouWillGet = pe.whatYouWillGet
+      if (pe.thumbnailUrl !== undefined) updateDoc.thumbnailUrl = pe.thumbnailUrl || ''
+      updateDoc.hasPendingEdit = false
+      updateDoc.pendingEdit = null
+      updateDoc.pendingEditRejectionReason = null
+      updateDoc.approvedAt = new Date()
+      updateDoc.approvedBy = new ObjectId(auth.session.userId)
+    } else if (action === 'reject_edit') {
+      updateDoc.hasPendingEdit = false
+      updateDoc.pendingEdit = null
+      updateDoc.pendingEditRejectionReason =
+        rejectionReason || 'Requested edits did not meet Bok Bok content guidelines.'
+    } else if (action === 'approve') {
       if (existing.serviceKind === 'GENERAL_SERVICE') {
         return NextResponse.json(
           {

@@ -577,6 +577,87 @@ export function ClientAccountManager({ user }: ClientAccountManagerProps) {
           </div>
         </div>
 
+        {/* Book Again Recommendation (from most recent confirmed booking) */}
+        {(() => {
+          const confirmedBookings = bookings.filter(
+            (item) => item.status === 'confirmed' && item.attendanceStatus !== 'disputed',
+          )
+          const lastBooking =
+            confirmedBookings.find((item) => !item.isEventBooking) || confirmedBookings[0]
+          if (!lastBooking) return null
+
+          const bookAgainHref = lastBooking.service.slug
+            ? localeHref(`/services/${lastBooking.service.slug}`)
+            : lastBooking.service.id
+              ? localeHref(`/services/${lastBooking.service.id}`)
+              : localeHref(`/experts/${lastBooking.expert.slug || lastBooking.expert.id}`)
+          const expertHref = localeHref(
+            `/experts/${lastBooking.expert.slug || lastBooking.expert.id}`,
+          )
+          const serviceName =
+            typeof lastBooking.service.title === 'string'
+              ? lastBooking.service.title
+              : isAr
+                ? lastBooking.service.title.ar || lastBooking.service.title.en
+                : lastBooking.service.title.en || lastBooking.service.title.ar
+
+          return (
+            <div className="rounded-3xl bg-gradient-to-br from-[#142D4E] via-[#1B3B66] to-[#102440] p-5 sm:p-6 text-white shadow-md ring-1 ring-accent/30 flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="relative size-14 shrink-0 overflow-hidden rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center font-bold text-base text-accent">
+                  {lastBooking.expert.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={lastBooking.expert.avatarUrl}
+                      alt={lastBooking.expert.name}
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    lastBooking.expert.name.charAt(0).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/20 border border-accent/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent">
+                    <RotateCcw size={11} />
+                    {isAr ? 'احجز مجدداً · بناءً على آخر جلسة' : 'Book Again · Based on your last session'}
+                  </span>
+                  <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
+                    {serviceName}
+                  </h2>
+                  <p className="text-xs text-white/75 truncate">
+                    {isAr ? 'مع ' : 'With '}
+                    <Link
+                      href={expertHref}
+                      className="font-bold text-accent hover:underline underline-offset-2"
+                    >
+                      {lastBooking.expert.name}
+                    </Link>
+                    {lastBooking.expert.role ? ` · ${lastBooking.expert.role}` : ''}
+                    {lastBooking.date ? ` · ${isAr ? 'آخر حجز' : 'Last booked'} ${lastBooking.date}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Link
+                  href={bookAgainHref}
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-accent hover:bg-accent-hover px-5 py-2.5 text-xs font-extrabold text-primary transition shadow-sm"
+                >
+                  <Calendar size={14} />
+                  <span>{isAr ? 'احجز مرة أخرى' : 'Book Again'}</span>
+                  <ChevronRight size={14} className={isAr ? 'rotate-180' : ''} />
+                </Link>
+                <Link
+                  href={expertHref}
+                  className="inline-flex items-center justify-center rounded-full border border-white/25 bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold text-white transition"
+                >
+                  {isAr ? 'ملف الخبير' : 'Expert Profile'}
+                </Link>
+              </div>
+            </div>
+          )
+        })()}
+
         {/* Filter Tabs & Search Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-2">
           {/* Tabs */}
@@ -781,7 +862,9 @@ export function ClientAccountManager({ user }: ClientAccountManagerProps) {
                             <div className="inline-flex items-center gap-1.5 rounded-2xl border border-accent/40 bg-secondary/70 px-4 py-2.5 text-xs font-bold text-primary select-none">
                               <Clock size={14} className="text-accent" />
                               <span>
-                                {isAr ? 'يتاح قبل الجلسة بـ 15 دقيقة' : 'Unlocks 15m before session'}
+                                {isAr
+                                  ? 'رابط الاجتماع يتاح قبل الجلسة بـ 15 دقيقة'
+                                  : 'Meeting link unlocks 15m before session'}
                               </span>
                             </div>
                           )

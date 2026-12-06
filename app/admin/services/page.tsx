@@ -73,6 +73,15 @@ interface ServiceItem {
   isActive?: boolean
   approvalStatus?: 'pending' | 'approved' | 'rejected'
   rejectionReason?: string
+  hasPendingEdit?: boolean
+  pendingEdit?: {
+    thumbnailUrl?: string
+    title?: { en: string; ar: string }
+    description?: { en: string; ar: string }
+    whatYouWillGet?: Array<{ en: string; ar: string } | string>
+    submittedAt?: string
+  } | null
+  pendingEditRejectionReason?: string | null
   createdAt: string
 }
 
@@ -80,7 +89,7 @@ export default function AdminServicesPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(true)
   const [services, setServices] = useState<ServiceItem[]>([])
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>(
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'pending_edits' | 'approved' | 'rejected'>(
     'all'
   )
 
@@ -189,11 +198,17 @@ export default function AdminServicesPage() {
       | 'approve_licensing'
       | 'reject_licensing'
       | 'generate_meet_link'
+      | 'approve_edit'
+      | 'reject_edit'
   ) => {
     let rejectionReason = ''
     let adminReviewNote = ''
-    if (action === 'reject' || action === 'reject_licensing') {
-      const reason = prompt('Rejection reason for this offering:')
+    if (action === 'reject' || action === 'reject_licensing' || action === 'reject_edit') {
+      const reason = prompt(
+        action === 'reject_edit'
+          ? 'Rejection reason for this edit request (service will stay live with old approved content):'
+          : 'Rejection reason for this offering:'
+      )
       if (reason === null) return
       rejectionReason = reason
     } else if (action === 'unpublish') {
@@ -205,6 +220,8 @@ export default function AdminServicesPage() {
       adminReviewNote = note
     } else if (action === 'approve_licensing') {
       if (!confirm('Approve separate vocational/licensing review for this programme?')) return
+    } else if (action === 'approve_edit') {
+      if (!confirm('Approve these pending edits and apply them to the live service?')) return
     } else if (action === 'generate_meet_link') {
       // No confirmation needed for generating missing Meet link
     } else {
@@ -336,11 +353,25 @@ export default function AdminServicesPage() {
     }
   }
 
-  const pendingCount = services.filter((s) => s.approvalStatus === 'pending').length
-  const filteredServices =
+  const pendingCount = services.filter(
+    (s) => s.approvalStatus === 'pending' || Boolean(s.hasPendingEdit && s.pendingEdit)
+  ).length
+  const pendingEditsCount = services.filter((s) => s.hasPendingEdit && s.pendingEdit).length
+  const filteredServices = (
     statusFilter === 'all'
       ? services
-      : services.filter((s) => (s.approvalStatus || 'pending') === statusFilter)
+      : statusFilter === 'pending_edits'
+        ? services.filter((s) => s.hasPendingEdit && s.pendingEdit)
+        : statusFilter === 'pending'
+          ? services.filter(
+              (s) => (s.approvalStatus || 'pending') === 'pending' || Boolean(s.hasPendingEdit && s.pendingEdit)
+            )
+          : services.filter((s) => (s.approvalStatus || 'pending') === statusFilter)
+  ).slice().sort((a, b) => {
+    const aNeedsReview = a.approvalStatus === 'pending' || Boolean(a.hasPendingEdit) ? 1 : 0
+    const bNeedsReview = b.approvalStatus === 'pending' || Boolean(b.hasPendingEdit) ? 1 : 0
+    return bNeedsReview - aNeedsReview
+  })
 
   return (
     <div className="space-y-6">
@@ -362,6 +393,7 @@ export default function AdminServicesPage() {
             {[
               { id: 'all', label: `All (${services.length})` },
               { id: 'pending', label: `Pending (${pendingCount})` },
+              { id: 'pending_edits', label: `Pending Edits (${pendingEditsCount})` },
               {
                 id: 'approved',
                 label: `Approved (${services.filter((s) => s.approvalStatus === 'approved').length})`,
@@ -438,7 +470,7 @@ export default function AdminServicesPage() {
             return (
               <div
                 key={srv._id}
-                className={`rounded-2xl border bg-white p-5 sm:p-6 space-y-3 shadow-xs ${srv.approvalStatus === 'pending'
+                className={`rounded-2xl border bg-white p-5 sm:p-6 space-y-3 shadow-xs ${srv.approvalStatus === 'pending' || srv.hasPendingEdit
                   ? 'border-amber-300 bg-amber-50/20'
                   : srv.approvalStatus === 'rejected'
                     ? 'border-rose-200 bg-rose-50/10'
@@ -489,9 +521,14 @@ export default function AdminServicesPage() {
                             ? 'Pending Admin Review'
                             : srv.approvalStatus || 'pending'}
                         </span>
+                        {srv.hasPendingEdit && srv.pendingEdit && (
+                          <span className="rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
+                            Pending Edit Request
+                          </span>
+                        )}
                         {!srv.isActive && (
                           <span className="rounded-full bg-neutral-100 border border-border px-2.5 py-0.5 text-[10px] font-bold text-muted-foreground">
-                            Unpublished / Inactive
+                            Paused / Hidden
                           </span>
                         )}
                         {srv.requiresLicensingReview && (
@@ -627,6 +664,72 @@ export default function AdminServicesPage() {
                         <p className="text-xs text-rose-700 pt-1">
                           <strong>Rejection reason:</strong> {srv.rejectionReason}
                         </p>
+                      )}
+
+                      {srv.hasPendingEdit && srv.pendingEdit && (
+                        <div className="mt-2 rounded-2xl border border-amber-300 bg-amber-50/70 p-4 space-y-2.5 text-xs text-amber-950">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 pb-2">
+                            <span className="font-bold text-amber-900">
+                              Pending Expert Edit Request (Live service still shows previous approved version)
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleServiceAction(srv._id, 'approve_edit')}
+                                className="rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 transition"
+                              >
+                                Approve Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleServiceAction(srv._id, 'reject_edit')}
+                                className="rounded-full border border-rose-300 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition"
+                              >
+                                Reject Edit
+                              </button>
+                            </div>
+                          </div>
+                          {srv.pendingEdit.thumbnailUrl !== undefined && srv.pendingEdit.thumbnailUrl !== (srv.thumbnailUrl || '') && (
+                            <div className="space-y-1">
+                              <p className="text-[11px] font-bold text-amber-900">New Thumbnail:</p>
+                              {srv.pendingEdit.thumbnailUrl ? (
+                                <img
+                                  src={srv.pendingEdit.thumbnailUrl}
+                                  alt="Pending thumbnail"
+                                  className="h-20 w-36 rounded-lg border border-amber-200 object-cover"
+                                />
+                              ) : (
+                                <p className="text-[11px] italic text-amber-800">(Removed thumbnail)</p>
+                              )}
+                            </div>
+                          )}
+                          {srv.pendingEdit.title && (
+                            <div>
+                              <p className="text-[11px] font-bold text-amber-900">Requested Title:</p>
+                              <p className="font-semibold">{srv.pendingEdit.title.en}</p>
+                              <p className="text-amber-900/80" dir="rtl">{srv.pendingEdit.title.ar}</p>
+                            </div>
+                          )}
+                          {srv.pendingEdit.description && (
+                            <div>
+                              <p className="text-[11px] font-bold text-amber-900">Requested Description:</p>
+                              <p>{srv.pendingEdit.description.en}</p>
+                              <p className="text-amber-900/80 mt-0.5" dir="rtl">{srv.pendingEdit.description.ar}</p>
+                            </div>
+                          )}
+                          {Array.isArray(srv.pendingEdit.whatYouWillGet) && srv.pendingEdit.whatYouWillGet.length > 0 && (
+                            <div>
+                              <p className="text-[11px] font-bold text-amber-900">Requested Outcomes ({srv.pendingEdit.whatYouWillGet.length}):</p>
+                              <ul className="list-disc ps-4 space-y-0.5 text-[11px]">
+                                {srv.pendingEdit.whatYouWillGet.map((o, idx) => (
+                                  <li key={idx}>
+                                    {typeof o === 'string' ? o : `${o.en}${o.ar ? ` / ${o.ar}` : ''}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
                       )}
 
                       {/* Admin Per-Service Commission Controls (Editable Anytime) */}

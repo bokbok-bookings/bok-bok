@@ -106,6 +106,15 @@ export interface ServiceItem {
   sortOrder: number
   approvalStatus?: 'pending' | 'approved' | 'rejected'
   rejectionReason?: string
+  hasPendingEdit?: boolean
+  pendingEdit?: {
+    thumbnailUrl?: string
+    title?: { en: string; ar: string }
+    description?: { en: string; ar: string }
+    whatYouWillGet?: Array<{ en: string; ar: string } | string>
+    submittedAt?: string
+  } | null
+  pendingEditRejectionReason?: string | null
   isStructuredVocationalProgramme?: boolean
   requiresLicensingReview?: boolean
   licensingReviewStatus?:
@@ -144,7 +153,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
       .then((json) => {
         if (json?.data?.slug) setResolvedSlug(json.data.slug)
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [expertSlug])
 
   const handleCopyLink = (service: ServiceItem) => {
@@ -261,6 +270,12 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
   const [isMostBooked, setIsMostBooked] = useState(false)
   const [categoriesList, setCategoriesList] = useState<any[]>(CATEGORIES)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
+  const [togglingPauseId, setTogglingPauseId] = useState<string | null>(null)
+  const [pendingEditNotice, setPendingEditNotice] = useState<{
+    serviceId: string
+    isActive: boolean
+    title: string
+  } | null>(null)
 
   const [draggedTakeawayIndex, setDraggedTakeawayIndex] = useState<number | null>(null)
 
@@ -343,6 +358,32 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
       setError(err.message || 'Error connecting to server')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleTogglePause = async (serviceId: string, nextActive: boolean) => {
+    setTogglingPauseId(serviceId)
+    try {
+      const res = await fetch(`/api/dashboard/services?expertId=${expertId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: serviceId, isActive: nextActive }),
+      })
+      const json = await res.json()
+      if (json.success) {
+        setServices((prev) =>
+          prev.map((s) => (s._id === serviceId ? { ...s, isActive: nextActive } : s))
+        )
+        setPendingEditNotice((prev) =>
+          prev && prev.serviceId === serviceId ? { ...prev, isActive: nextActive } : prev
+        )
+      } else {
+        alert(json.error || (isAr ? 'فشل تحديث حالة الخدمة' : 'Failed to update service visibility'))
+      }
+    } catch {
+      alert(isAr ? 'حدث خطأ أثناء تحديث حالة الخدمة' : 'Error updating service visibility')
+    } finally {
+      setTogglingPauseId(null)
     }
   }
 
@@ -469,16 +510,22 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
       ? s.subcategorySlug!
       : catObj.subcategories?.[0]?.slug || ''
 
+    const draftSource = s.hasPendingEdit && s.pendingEdit ? s.pendingEdit : null
+    const effectiveTitle = draftSource?.title || s.title
+    const effectiveDesc = draftSource?.description || s.description
+    const effectiveThumb = draftSource?.thumbnailUrl !== undefined ? draftSource.thumbnailUrl : (s.thumbnailUrl || '')
+    const effectiveOutcomes = draftSource?.whatYouWillGet !== undefined ? draftSource.whatYouWillGet : s.whatYouWillGet
+
     setEditingService(s)
     setOfferingType(safeType)
     setDeliveryMode(s.deliveryMode || 'ONLINE')
-    setTitleEn(s.title.en)
-    setTitleAr(s.title.ar)
-    setDescEn(s.description.en)
-    setDescAr(s.description.ar)
-    setThumbnailUrl(s.thumbnailUrl || '')
-    const normalizedTakeaways: Array<{ en: string; ar: string }> = Array.isArray(s.whatYouWillGet)
-      ? s.whatYouWillGet
+    setTitleEn(effectiveTitle.en)
+    setTitleAr(effectiveTitle.ar)
+    setDescEn(effectiveDesc.en)
+    setDescAr(effectiveDesc.ar)
+    setThumbnailUrl(effectiveThumb)
+    const normalizedTakeaways: Array<{ en: string; ar: string }> = Array.isArray(effectiveOutcomes)
+      ? effectiveOutcomes
         .map((item: any) => {
           if (typeof item === 'string') return { en: item, ar: item }
           return { en: item?.en || item?.ar || '', ar: item?.ar || item?.en || '' }
@@ -547,16 +594,23 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!titleEn.trim() || !titleAr.trim()) {
-      alert('Please provide titles in both English and Arabic.')
+    const resolvedTitleEn = (titleEn.trim() || titleAr.trim())
+    const resolvedTitleAr = (titleAr.trim() || titleEn.trim())
+    const resolvedDescEn = (descEn.trim() || descAr.trim())
+    const resolvedDescAr = (descAr.trim() || descEn.trim())
+    const resolvedAudienceEn = (audienceEn.trim() || audienceAr.trim())
+    const resolvedAudienceAr = (audienceAr.trim() || audienceEn.trim())
+
+    if (!resolvedTitleEn) {
+      alert(isAr ? 'يرجى إدخال عنوان الخدمة.' : 'Please provide a service title.')
       return
     }
-    if (!descEn.trim() || !descAr.trim()) {
-      alert('Please provide a clear description of the actual activity in both English and Arabic.')
+    if (!resolvedDescEn) {
+      alert(isAr ? 'يرجى إدخال وصف واضح للخدمة.' : 'Please provide a clear description of the service.')
       return
     }
-    if (!audienceEn.trim() || !audienceAr.trim()) {
-      alert('Please specify the intended audience in both English and Arabic.')
+    if (!resolvedAudienceEn) {
+      alert(isAr ? 'يرجى تحديد الجمهور المستهدف.' : 'Please specify the intended audience.')
       return
     }
     if (!refundPolicyType) {
@@ -588,10 +642,10 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
         bookingType: typeConfig.bookingType,
         serviceKind: typeConfig.serviceKind,
         deliveryMode,
-        title: { en: titleEn, ar: titleAr },
-        description: { en: descEn, ar: descAr },
+        title: { en: resolvedTitleEn, ar: resolvedTitleAr },
+        description: { en: resolvedDescEn, ar: resolvedDescAr },
         thumbnailUrl: thumbnailUrl.trim() || '',
-        intendedAudience: { en: audienceEn, ar: audienceAr },
+        intendedAudience: { en: resolvedAudienceEn, ar: resolvedAudienceAr },
         adultsOnly: true,
         minimumAge: 18,
         isStructuredVocationalProgramme,
@@ -678,8 +732,15 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
       if (json.success) {
         setModalOpen(false)
         loadServices()
+        if (json.pendingEdit && json.serviceId) {
+          setPendingEditNotice({
+            serviceId: json.serviceId,
+            isActive: json.isActive !== false,
+            title: isAr ? (titleAr.trim() || titleEn.trim()) : (titleEn.trim() || titleAr.trim()),
+          })
+        }
       } else {
-        alert(json.error || 'Failed to save service')
+        alert(json.error || (isAr ? 'فشل حفظ الخدمة' : 'Failed to save service'))
       }
     } catch (err: any) {
       alert(err.message || 'Error saving service')
@@ -689,7 +750,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this offering?')) return
+    if (!confirm(isAr ? 'هل أنت متأكد من حذف هذا العرض؟' : 'Are you sure you want to delete this offering?')) return
     try {
       const res = await fetch(`/api/dashboard/services?expertId=${expertId}&id=${id}`, {
         method: 'DELETE',
@@ -698,10 +759,10 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
       if (json.success) {
         loadServices()
       } else {
-        alert(json.error || 'Failed to delete service')
+        alert(json.error || (isAr ? 'فشل حذف الخدمة' : 'Failed to delete service'))
       }
     } catch (err: any) {
-      alert(err.message || 'Error deleting service')
+      alert(err.message || (isAr ? 'حدث خطأ أثناء حذف الخدمة' : 'Error deleting service'))
     }
   }
 
@@ -710,18 +771,24 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
       {/* Top Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#E2E8F0] pb-5">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-[#101F49]">Consultations, Workshops & Webinars</h2>
+          <h2 className="text-2xl font-bold tracking-tight text-[#101F49]">
+            {isAr ? 'الاستشارات وورش العمل والندوات' : 'Consultations, Workshops & Webinars'}
+          </h2>
           <p className="text-xs text-[#637084] mt-1">
             {expertName
-              ? `Manage consultations, workshops, and webinars for ${expertName}`
-              : 'Create and configure 1-on-1 consultations, interactive workshops, or live webinars (Admin review required before publishing).'}
+              ? isAr
+                ? `إدارة الاستشارات وورش العمل والندوات الخاصة بـ ${expertName}`
+                : `Manage consultations, workshops, and webinars for ${expertName}`
+              : isAr
+                ? 'أنشئ وعدّل الاستشارات الفردية وورش العمل التفاعلية والندوات المباشرة (تخضع لمراجعة الإدارة قبل النشر).'
+                : 'Create and configure 1-on-1 consultations, interactive workshops, or live webinars (Admin review required before publishing).'}
           </p>
         </div>
         <button
           onClick={openAddModal}
           className="inline-flex items-center justify-center rounded-full bg-[#2855C5] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#101F49]"
         >
-          + Add New Offering
+          {isAr ? '+ إضافة عرض جديد' : '+ Add New Offering'}
         </button>
       </div>
 
@@ -732,29 +799,43 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
       )}
 
       {loading ? (
-        <div className="p-12 text-center text-xs font-semibold text-[#8b94a1]">Loading offerings...</div>
+        <div className="p-12 text-center text-xs font-semibold text-[#8b94a1]">
+          {isAr ? 'جاري تحميل العروض...' : 'Loading offerings...'}
+        </div>
       ) : services.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-[#E2E8F0] bg-white p-12 text-center">
-          <p className="text-base font-bold text-[#101F49]">No offerings created yet</p>
+          <p className="text-base font-bold text-[#101F49]">
+            {isAr ? 'لم يتم إنشاء أي عروض بعد' : 'No offerings created yet'}
+          </p>
           <p className="mt-1 text-xs text-[#637084]">
-            Create your first consultation, workshop, or webinar within the approved taxonomy.
+            {isAr
+              ? 'أنشئ أول استشارة أو ورشة عمل أو ندوة ضمن التصنيفات المعتمدة.'
+              : 'Create your first consultation, workshop, or webinar within the approved taxonomy.'}
           </p>
           <button
             onClick={openAddModal}
             className="mt-5 rounded-full bg-[#101F49] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#2855C5]"
           >
-            Create Offering
+            {isAr ? 'إنشاء عرض' : 'Create Offering'}
           </button>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-3">
           {services.map((s) => {
             const kind = getOfferingType(s)
-            const catLabel = getCategoryLabel(s.categorySlug, 'en')
-            const subLabel = getSubcategoryLabel(s.categorySlug, s.subcategorySlug, 'en')
+            const catLabel = getCategoryLabel(s.categorySlug, isAr ? 'ar' : 'en')
+            const subLabel = getSubcategoryLabel(s.categorySlug, s.subcategorySlug, isAr ? 'ar' : 'en')
             const isValidTaxonomy =
               isAllowedMvpCategory(s.categorySlug) &&
               isAllowedMvpSubcategory(s.categorySlug, s.subcategorySlug)
+            const kindLabel =
+              kind === 'CONSULTATION'
+                ? isAr ? 'استشارة' : 'CONSULTATION'
+                : kind === 'WEBINAR'
+                  ? isAr ? 'ندوة مباشرة' : 'WEBINAR'
+                  : kind === 'WORKSHOP'
+                    ? isAr ? 'ورشة عمل' : 'WORKSHOP'
+                    : kind.replace('_', ' ')
             return (
               <div
                 key={s._id}
@@ -769,7 +850,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     {s.thumbnailUrl ? (
                       <img
                         src={s.thumbnailUrl}
-                        alt={s.title.en}
+                        alt={isAr ? s.title.ar || s.title.en : s.title.en || s.title.ar}
                         className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                       />
                     ) : (
@@ -787,22 +868,29 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     {/* Top-left floating badges */}
                     <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-1.5">
                       <span className="rounded-full bg-white/95 backdrop-blur-xs px-2.5 py-1 text-[10px] font-black text-[#2855C5] uppercase tracking-wider shadow-xs">
-                        {kind.replace('_', ' ')}
+                        {kindLabel}
                       </span>
                       <div className="flex flex-wrap items-center gap-1">
                         {s.approvalStatus === 'pending' && (
                           <span className="rounded-full bg-amber-50/95 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 shadow-xs">
-                            Pending Review
+                            {isAr ? 'قيد المراجعة' : 'Pending Review'}
                           </span>
                         )}
                         {s.approvalStatus === 'approved' && (
                           <span className="rounded-full bg-emerald-50/95 border border-emerald-300 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 shadow-xs">
-                            Published
+                            {s.isActive
+                              ? isAr ? 'منشور' : 'Published'
+                              : isAr ? 'متوقف مؤقتاً' : 'Paused'}
+                          </span>
+                        )}
+                        {s.hasPendingEdit && (
+                          <span className="rounded-full bg-amber-50/95 border border-amber-300 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 shadow-xs">
+                            {isAr ? 'تعديل قيد المراجعة' : 'Edit Under Review'}
                           </span>
                         )}
                         {s.approvalStatus === 'rejected' && (
                           <span className="rounded-full bg-rose-50/95 border border-rose-300 px-2.5 py-0.5 text-[10px] font-bold text-rose-800 shadow-xs">
-                            Rejected
+                            {isAr ? 'مرفوض' : 'Rejected'}
                           </span>
                         )}
                       </div>
@@ -811,16 +899,25 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     {/* Bottom overlay info on thumbnail */}
                     <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between gap-2">
                       <span className="rounded-full bg-black/55 backdrop-blur-xs border border-white/15 px-2.5 py-1 text-[10px] font-bold text-white">
-                        {s.event ? `${s.event.date} · ${s.event.capacity} seats` : `${s.durationMinutes} min`}
+                        {s.event
+                          ? isAr
+                            ? `${s.event.date} · ${s.event.capacity} مقعد`
+                            : `${s.event.date} · ${s.event.capacity} seats`
+                          : isAr
+                            ? `${s.durationMinutes} دقيقة`
+                            : `${s.durationMinutes} min`}
                       </span>
-                      <div className="rounded-2xl bg-white/95 backdrop-blur-xs px-3 py-1 text-right shadow-sm">
+                      <div className="rounded-2xl bg-white/95 backdrop-blur-xs px-3 py-1 text-end shadow-sm">
                         <p className="text-sm font-black text-[#101F49] leading-tight">
                           {s.pricing?.prices?.EGP !== undefined
-                            ? `${s.pricing.prices.EGP} EGP`
+                            ? `${s.pricing.prices.EGP} ${isAr ? 'ج.م' : 'EGP'}`
                             : `${Object.values(s.pricing?.prices || {})[0] || 0}`}
                         </p>
                         <p className="text-[9px] font-semibold text-[#637084]">
-                          {getServiceMarkets(s).map((m) => MARKETS[m]?.flag).join(' ')} ({getServiceMarkets(s).length} {getServiceMarkets(s).length === 1 ? 'market' : 'markets'})
+                          {getServiceMarkets(s).map((m) => MARKETS[m]?.flag).join(' ')} ({getServiceMarkets(s).length}{' '}
+                          {isAr
+                            ? getServiceMarkets(s).length === 1 ? 'سوق' : 'أسواق'
+                            : getServiceMarkets(s).length === 1 ? 'market' : 'markets'})
                         </p>
                       </div>
                     </div>
@@ -837,10 +934,12 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       )}
                       <span className="rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-sky-800 font-bold">
                         {s.minNoticeHours === 0
-                          ? 'Same Day'
+                          ? isAr ? 'نفس اليوم' : 'Same Day'
                           : (s.minNoticeHours === 24 || s.minNoticeHours === undefined)
-                            ? '24h Notice'
-                            : `${Math.round(s.minNoticeHours / 24)}d Notice`}
+                            ? isAr ? 'إشعار 24 ساعة' : '24h Notice'
+                            : isAr
+                              ? `إشعار ${Math.round(s.minNoticeHours / 24)} أيام`
+                              : `${Math.round(s.minNoticeHours / 24)}d Notice`}
                       </span>
                       {(() => {
                         const pol = formatRefundPolicyDetails(s.refundPolicy, isAr ? 'ar' : 'en')
@@ -871,33 +970,37 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       {s.requiresLicensingReview && (
                         <span className="rounded-full bg-purple-50 border border-purple-300 px-2 py-0.5 text-[10px] font-bold text-purple-800">
                           {s.licensingReviewStatus === 'licensing_approved'
-                            ? 'Licensing Cleared'
+                            ? isAr ? 'الترخيص معتمد' : 'Licensing Cleared'
                             : s.licensingReviewStatus === 'licensing_rejected'
-                              ? 'Licensing Rejected'
-                              : 'Separate Licensing Review Required'}
+                              ? isAr ? 'الترخيص مرفوض' : 'Licensing Rejected'
+                              : isAr ? 'يتطلب مراجعة ترخيص' : 'Separate Licensing Review Required'}
                         </span>
                       )}
                       {!isValidTaxonomy && (
                         <span className="rounded-full bg-red-50 border border-red-300 px-2 py-0.5 text-[10px] font-bold text-red-700">
-                          Needs Category Mapping
+                          {isAr ? 'يحتاج ربط تصنيف' : 'Needs Category Mapping'}
                         </span>
                       )}
                     </div>
 
-                    <h3 className="mt-3 text-base font-bold text-[#101F49] leading-snug">{s.title.en}</h3>
-                    <p className="text-xs font-medium text-[#8b94a1] mt-0.5" dir="rtl">
-                      {s.title.ar}
-                    </p>
+                    <h3 className="mt-3 text-base font-bold text-[#101F49] leading-snug">
+                      {isAr ? s.title.ar || s.title.en : s.title.en || s.title.ar}
+                    </h3>
 
-                    {s.description?.en && (
-                      <p className="mt-2.5 text-xs leading-5 text-[#637084] line-clamp-2">{s.description.en}</p>
+                    {(isAr ? s.description?.ar || s.description?.en : s.description?.en || s.description?.ar) && (
+                      <p className="mt-2.5 text-xs leading-5 text-[#637084] line-clamp-2">
+                        {isAr ? s.description?.ar || s.description?.en : s.description?.en || s.description?.ar}
+                      </p>
                     )}
 
-                    {s.intendedAudience?.en && (
+                    {(isAr ? s.intendedAudience?.ar || s.intendedAudience?.en : s.intendedAudience?.en || s.intendedAudience?.ar) && (
                       <p className="mt-2 flex items-center gap-1 text-[11px] text-[#637084]">
                         <Users size={12} className="text-[#2855C5]" />
                         <span>
-                          Audience: <strong>{s.intendedAudience.en}</strong>
+                          {isAr ? 'الجمهور المستهدف:' : 'Audience:'}{' '}
+                          <strong>
+                            {isAr ? s.intendedAudience?.ar || s.intendedAudience?.en : s.intendedAudience?.en || s.intendedAudience?.ar}
+                          </strong>
                         </span>
                       </p>
                     )}
@@ -919,10 +1022,10 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                             }
                             disabled={updatingStatusId === s._id}
                             className={`rounded-lg border px-2.5 py-1 text-xs font-bold outline-none cursor-pointer transition ${(s.event?.eventStatus || 'open') === 'open'
-                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                                : s.event?.eventStatus === 'coming_soon'
-                                  ? 'border-amber-300 bg-amber-50 text-amber-800'
-                                  : 'border-slate-300 bg-slate-100 text-slate-700'
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                              : s.event?.eventStatus === 'coming_soon'
+                                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                : 'border-slate-300 bg-slate-100 text-slate-700'
                               }`}
                           >
                             <option value="open">{isAr ? 'مفتوح للتسجيل' : 'Open for Registration'}</option>
@@ -983,13 +1086,29 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
 
                     {s.adminReviewNote && (
                       <p className="mt-2 rounded-xl bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-900">
-                        <strong>Admin Review Note:</strong> {s.adminReviewNote}
+                        <strong>{isAr ? 'ملاحظة المراجعة:' : 'Admin Review Note:'}</strong> {s.adminReviewNote}
+                      </p>
+                    )}
+
+                    {s.hasPendingEdit && (
+                      <p className="mt-2 rounded-xl bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-900">
+                        <strong>{isAr ? 'طلب تعديل قيد المراجعة:' : 'Edit Request Under Review:'}</strong>{' '}
+                        {isAr
+                          ? 'تظل الخدمة ظاهرة بالبيانات المعتمدة السابقة حتى موافقة الإدارة. يمكنك إيقاف الخدمة مؤقتاً لإخفائها من السوق.'
+                          : 'Your service stays live with the previous approved data until admin approves the edit. You can pause it to hide it from the market.'}
+                      </p>
+                    )}
+
+                    {s.pendingEditRejectionReason && !s.hasPendingEdit && (
+                      <p className="mt-2 rounded-xl bg-rose-50 border border-rose-200 p-2 text-[11px] text-rose-800">
+                        <strong>{isAr ? 'ملاحظة على طلب التعديل السابق:' : 'Previous Edit Request Feedback:'}</strong>{' '}
+                        {s.pendingEditRejectionReason}
                       </p>
                     )}
 
                     {s.rejectionReason && (
                       <p className="mt-2 rounded-xl bg-rose-50 border border-rose-200 p-2 text-[11px] text-rose-800">
-                        <strong>Rejection Reason:</strong> {s.rejectionReason}
+                        <strong>{isAr ? 'سبب الرفض:' : 'Rejection Reason:'}</strong> {s.rejectionReason}
                       </p>
                     )}
                   </div>
@@ -1013,28 +1132,45 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     </button>
                     {s.isActive && s.approvalStatus === 'approved' && (
                       <a
-                        href={`/services/${s.slug || s._id}`}
+                        href={`${isAr ? '/ar' : ''}/services/${s.slug || s._id}`}
                         target="_blank"
                         rel="noreferrer"
                         className="text-[11px] font-bold text-sky-600 hover:text-sky-700 hover:underline"
                       >
-                        View Page ↗
+                        {isAr ? 'عرض الصفحة ↗' : 'View Page ↗'}
                       </a>
                     )}
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {s.approvalStatus === 'approved' && (
+                      <button
+                        type="button"
+                        disabled={togglingPauseId === s._id}
+                        onClick={() => handleTogglePause(s._id, !s.isActive)}
+                        className={`rounded-full border px-3 py-1 text-xs font-bold transition disabled:opacity-50 ${s.isActive
+                            ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                            : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                          }`}
+                      >
+                        {togglingPauseId === s._id
+                          ? isAr ? '...' : '...'
+                          : s.isActive
+                            ? isAr ? 'إيقاف مؤقت' : 'Pause'
+                            : isAr ? 'إعادة النشر' : 'Resume'}
+                      </button>
+                    )}
                     <button
                       onClick={() => openEditModal(s)}
                       className="rounded-full border border-[#E2E8F0] bg-white px-3 py-1 text-xs font-bold text-[#101F49] hover:border-[#101F49]"
                     >
-                      Edit
+                      {isAr ? 'تعديل' : 'Edit'}
                     </button>
                     <button
                       onClick={() => handleDelete(s._id)}
                       className="rounded-full px-2.5 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
                     >
-                      Delete
+                      {isAr ? 'حذف' : 'Delete'}
                     </button>
                   </div>
                 </div>
@@ -1056,7 +1192,13 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     : isAr ? 'إنشاء جلسة / عرض جديد' : 'Create New Offering'}
                 </h3>
                 <p className="text-[11px] text-[#637084]">
-                  {isAr ? 'تخضع كافة العروض لمراجعة الإدارة قبل النشر.' : 'All offers require admin review before publication.'}
+                  {editingService
+                    ? isAr
+                      ? 'تعديل صورة الغلاف أو العنوان أو الوصف أو المخرجات فقط يتطلب مراجعة الإدارة؛ باقي التعديلات تُحفظ وتُطبّق تلقائياً.'
+                      : 'Only changes to Thumbnail, Title, Description, or What You Will Get require admin review; all other updates apply immediately.'
+                    : isAr
+                      ? 'تخضع العروض الجديدة لمراجعة الإدارة قبل النشر.'
+                      : 'New offers require admin review before publication.'}
                 </p>
               </div>
               <button
@@ -1071,16 +1213,26 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
             <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 text-[11px] text-amber-950 space-y-1">
               <p className="font-bold flex items-center gap-1.5 text-amber-900">
                 <ShieldAlert size={14} className="shrink-0" />
-                Platform Offer Guidelines:
+                {isAr ? 'إرشادات وضوابط العروض على المنصة:' : 'Platform Offer Guidelines:'}
               </p>
               <p>
-                • <strong>Allowed Formats:</strong> Consultations, Workshops, and Webinars only.
+                {isAr ? (
+                  <>• <strong>الصيغ المسموحة:</strong> الاستشارات وورش العمل والندوات المباشرة فقط.</>
+                ) : (
+                  <>• <strong>Allowed Formats:</strong> Consultations, Workshops, and Webinars only.</>
+                )}
               </p>
               <p>
-                • <strong>Excluded Across All Categories:</strong> Medical/nutrition/fitness plans, mental health/therapy, legal/tax/auditing/investment advice, engineering/architectural approvals, recruitment/visa/job or income guarantees, travel booking/guiding, penetration testing/live client data access, school tutoring/exam prep/ghostwriting/children&apos;s services, unverified accreditation claims, and hazardous activities.
+                {isAr ? (
+                  <>• <strong>الخدمات المستبعدة في جميع الأقسام:</strong> الخطط الطبية/التغذية/اللياقة، العلاج النفسي، الاستشارات القانونية/الضريبية/التدقيق/الاستثمار، الاعتمادات الهندسية، ضمانات التوظيف أو التأشيرات أو الدخل، حجوزات السفر، اختبار الاختراق أو الوصول لبيانات حية، الدروس الخصوصية المدرسية أو خدمات الأطفال، الادعاءات غير الموثقة بالاعتماد، والأنشطة الخطرة.</>
+                ) : (
+                  <>• <strong>Excluded Across All Categories:</strong> Medical/nutrition/fitness plans, mental health/therapy, legal/tax/auditing/investment advice, engineering/architectural approvals, recruitment/visa/job or income guarantees, travel booking/guiding, penetration testing/live client data access, school tutoring/exam prep/ghostwriting/children&apos;s services, unverified accreditation claims, and hazardous activities.</>
+                )}
               </p>
               <p>
-                • Calling an offer a &ldquo;consultation,&rdquo; &ldquo;workshop,&rdquo; or &ldquo;webinar&rdquo; does not exempt it from licensing requirements.
+                {isAr
+                  ? '• تسمية العرض «استشارة» أو «ورشة عمل» أو «ندوة» لا تعفيه من متطلبات الترخيص.'
+                  : '• Calling an offer a "consultation," "workshop," or "webinar" does not exempt it from licensing requirements.'}
               </p>
             </div>
 
@@ -1088,18 +1240,26 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
               {/* Offering Type Selector */}
               <div>
                 <label className="block text-xs font-bold text-[#101F49] mb-1.5">
-                  Offering Format *
+                  {isAr ? 'نوع العرض *' : 'Offering Format *'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    { id: 'CONSULTATION', label: 'Consultation / استشارة', hint: '1-on-1 advisory or review' },
-                    { id: 'WEBINAR', label: 'Webinar / ندوة مباشرة', hint: 'Live online masterclass' },
+                    {
+                      id: 'CONSULTATION',
+                      label: isAr ? 'استشارة فردية' : 'Consultation',
+                      hint: isAr ? 'جلسة استشارية أو مراجعة 1-على-1' : '1-on-1 advisory or review',
+                    },
+                    {
+                      id: 'WEBINAR',
+                      label: isAr ? 'ندوة مباشرة' : 'Webinar',
+                      hint: isAr ? 'جلسة جماعية مباشرة عبر الإنترنت' : 'Live online masterclass',
+                    },
                   ].map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => setOfferingType(t.id as OfferingType)}
-                      className={`rounded-2xl border p-3 text-left transition ${offeringType === t.id
+                      className={`rounded-2xl border p-3 text-start transition ${offeringType === t.id
                         ? 'border-[#2855C5] bg-[#E8EFFF] text-[#2855C5]'
                         : 'border-[#E2E8F0] bg-white text-[#101F49] hover:border-[#101F49]'
                         }`}
@@ -1192,7 +1352,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
               {/* Taxonomy: Approved Category & Subcategory (No Free-Text) */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="text-xs font-bold text-[#101F49]">
-                  Approved Category *
+                  {isAr ? 'التصنيف الرئيسي المعتمد *' : 'Approved Category *'}
                   <select
                     value={categorySlug}
                     onChange={(e) => {
@@ -1204,13 +1364,13 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                   >
                     {categoriesList.map((c) => (
                       <option key={c.slug} value={c.slug}>
-                        {c.title?.en || c.name?.en} — {c.title?.ar || c.name?.ar}
+                        {isAr ? (c.title?.ar || c.name?.ar || c.title?.en) : (c.title?.en || c.name?.en)}
                       </option>
                     ))}
                   </select>
                 </label>
                 <label className="text-xs font-bold text-[#101F49]">
-                  Approved Subcategory *
+                  {isAr ? 'التصنيف الفرعي المعتمد *' : 'Approved Subcategory *'}
                   <select
                     value={subcategorySlug}
                     onChange={(e) => setSubcategorySlug(e.target.value)}
@@ -1218,19 +1378,20 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                   >
                     {(selectedCategory?.subcategories || []).map((sub: any) => (
                       <option key={sub.slug} value={sub.slug}>
-                        {sub.title?.en || sub.name?.en} — {sub.title?.ar || sub.name?.ar}
+                        {isAr ? (sub.title?.ar || sub.name?.ar || sub.title?.en) : (sub.title?.en || sub.name?.en)}
                       </option>
                     ))}
                   </select>
                 </label>
               </div>
 
-              {/* Bilingual Titles */}
+              {/* Service Title (EN & AR) */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="text-xs font-bold text-[#101F49]">
-                  Title (English) *
+                  {isAr ? 'عنوان الخدمة (بالإنجليزية) *' : 'Service Title (English) *'}
                   <input
                     required
+                    dir="ltr"
                     value={titleEn}
                     onChange={(e) => setTitleEn(e.target.value)}
                     placeholder="e.g. 1-on-1 Marketing Strategy Review"
@@ -1238,7 +1399,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                   />
                 </label>
                 <label className="text-xs font-bold text-[#101F49]">
-                  Title (Arabic) *
+                  {isAr ? 'عنوان الخدمة (بالعربية) *' : 'Service Title (Arabic) *'}
                   <input
                     required
                     dir="rtl"
@@ -1255,10 +1416,12 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <label className="block text-xs font-bold text-[#101F49] ">
-                      Service Card Thumbnail
+                      {isAr ? 'صورة غلاف الخدمة' : 'Service Card Thumbnail'}
                     </label>
                     <p className="text-[11px] text-[#637084] mt-0.5">
-                      Upload a 16:9 cover image (recommended 1280×720px) to stand out on service cards.
+                      {isAr
+                        ? 'ارفع صورة غلاف بنسبة 16:9 (يفضل 1280×720 بكسل) لجعل خدمتك مميزة.'
+                        : 'Upload a 16:9 cover image (recommended 1280×720px) to stand out on service cards.'}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1268,7 +1431,11 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       fallbackType="service_thumbnail"
                       cropping={true}
                       croppingAspectRatio={16 / 9}
-                      buttonText={thumbnailUrl ? 'Change Thumbnail' : 'Upload Thumbnail'}
+                      buttonText={
+                        thumbnailUrl
+                          ? isAr ? 'تغيير الصورة' : 'Change Thumbnail'
+                          : isAr ? 'رفع صورة الغلاف' : 'Upload Thumbnail'
+                      }
                       className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2855C5] px-3.5 py-2 text-[#101F49] text-xs font-bold hover:text-white shadow-xs transition hover:bg-[#101F49]"
                     />
                     {thumbnailUrl && (
@@ -1278,7 +1445,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                         className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
                       >
                         <Trash2 size={13} />
-                        Remove
+                        {isAr ? 'حذف' : 'Remove'}
                       </button>
                     )}
                   </div>
@@ -1295,13 +1462,14 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 )}
               </div>
 
-              {/* Clear Activity Descriptions (Required in EN & AR) */}
+              {/* Clear Activity Description (EN & AR) */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="text-xs font-bold text-[#101F49]">
-                  Clear Description of Actual Activity (English) *
+                  {isAr ? 'وصف النشاط الفعلي للجلسة (بالإنجليزية) *' : 'Clear Description of Actual Activity (EN) *'}
                   <textarea
                     required
                     rows={3}
+                    dir="ltr"
                     value={descEn}
                     onChange={(e) => setDescEn(e.target.value)}
                     placeholder="Describe the exact scope, format, and activity of this session (min 20 characters)..."
@@ -1309,7 +1477,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                   />
                 </label>
                 <label className="text-xs font-bold text-[#101F49]">
-                  Clear Description of Actual Activity (Arabic) *
+                  {isAr ? 'وصف النشاط الفعلي للجلسة (بالعربية) *' : 'Clear Description of Actual Activity (AR) *'}
                   <textarea
                     required
                     rows={3}
@@ -1322,12 +1490,13 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 </label>
               </div>
 
-              {/* Intended Audience (Required in EN & AR) */}
+              {/* Intended Audience (EN & AR) */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="text-xs font-bold text-[#101F49]">
-                  Intended Audience (English) *
+                  {isAr ? 'الجمهور المستهدف (بالإنجليزية) *' : 'Intended Audience (English) *'}
                   <input
                     required
+                    dir="ltr"
                     value={audienceEn}
                     onChange={(e) => setAudienceEn(e.target.value)}
                     placeholder="e.g. Startup founders and marketing managers"
@@ -1335,7 +1504,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                   />
                 </label>
                 <label className="text-xs font-bold text-[#101F49]">
-                  Intended Audience (Arabic) *
+                  {isAr ? 'الجمهور المستهدف (بالعربية) *' : 'Intended Audience (Arabic) *'}
                   <input
                     required
                     dir="rtl"
@@ -1347,57 +1516,48 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 </label>
               </div>
 
-              {/* What You Will Get / Key Deliverables & Outcomes (Bilingual & Arrangable) */}
+              {/* What You Will Get / Key Deliverables & Outcomes (EN & AR) */}
               <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-[#101F49]">
-                    {isAr ? 'ماذا ستستفيد / تجد في هذه الجلسة (المخرجات باللغتين)' : 'What You Will Get / Outcomes (Bilingual)'}
+                    {isAr ? 'ماذا ستستفيد / المخرجات (بالعربية والإنجليزية)' : 'What You Will Get / Outcomes (EN & AR)'}
                   </label>
                   <p className="text-[11px] text-[#637084] mt-0.5">
                     {isAr
-                      ? 'أضف نقاطاً بالمخرجات والأدوات والمهارات باللغتين الإنجليزية والعربية (يمكنك إعادة ترتيب النقاط بالأسهم أو السحب):'
-                      : 'Add bullet points highlighting tangible takeaways, documents, or skills in both English and Arabic (reorderable via arrows or dragging):'}
+                      ? 'أضف نقاطاً بالمخرجات والأدوات والمهارات باللغتين (يمكنك إعادة ترتيب النقاط بالأسهم أو السحب):'
+                      : 'Add bullet points highlighting tangible takeaways, documents, or skills in both languages (reorderable via arrows or dragging):'}
                   </p>
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <div>
-                    <span className="block text-[10px] font-bold text-[#637084] mb-1">
-                      {isAr ? 'النقطة بالإنجليزية' : 'Point (English)'}
-                    </span>
-                    <input
-                      type="text"
-                      value={newTakeawayEn}
-                      onChange={(e) => setNewTakeawayEn(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault()
-                          addTakeaway()
-                        }
-                      }}
-                      placeholder="e.g. 30-Day execution roadmap, customized review checklist..."
-                      className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs outline-none focus:border-[#2855C5]"
-                    />
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-bold text-[#637084] mb-1">
-                      {isAr ? 'النقطة بالعربية' : 'Point (Arabic)'}
-                    </span>
-                    <input
-                      type="text"
-                      dir="rtl"
-                      value={newTakeawayAr}
-                      onChange={(e) => setNewTakeawayAr(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault()
-                          addTakeaway()
-                        }
-                      }}
-                      placeholder="مثال: خطة عمل تنفيذية لـ 30 يوماً، قائمة تدقيق مخصصة..."
-                      className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs outline-none focus:border-[#2855C5]"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={newTakeawayEn}
+                    onChange={(e) => setNewTakeawayEn(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addTakeaway()
+                      }
+                    }}
+                    placeholder="EN: e.g. 30-Day execution roadmap, customized checklist..."
+                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs outline-none focus:border-[#2855C5]"
+                  />
+                  <input
+                    type="text"
+                    dir="rtl"
+                    value={newTakeawayAr}
+                    onChange={(e) => setNewTakeawayAr(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addTakeaway()
+                      }
+                    }}
+                    placeholder="AR: مثال: خطة عمل تنفيذية لـ 30 يوماً، قائمة تدقيق مخصصة..."
+                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs outline-none focus:border-[#2855C5]"
+                  />
                 </div>
 
                 <div className="flex justify-end">
@@ -1434,7 +1594,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                             {idx + 1}
                           </span>
                           <div className="flex flex-col gap-1 min-w-0 flex-1">
-                            <div className="flex items-start gap-1.5">
+                            <div className="flex items-start gap-1.5" dir="ltr">
                               <span className="text-[9px] uppercase font-bold text-[#2855C5] bg-[#E8EFFF] px-1 py-0.2 rounded shrink-0 mt-0.5">
                                 EN
                               </span>
@@ -1488,19 +1648,19 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 <div className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="text-xs font-bold text-[#101F49]">
-                      Consultation Duration (Minutes)
+                      {isAr ? 'مدة الاستشارة (بالدقائق)' : 'Consultation Duration (Minutes)'}
                       <input
                         type="number"
                         min={15}
                         max={480}
-                        step={15}
+                        step={5}
                         value={duration}
                         onChange={(e) => setDuration(Number(e.target.value))}
                         className="mt-1.5 w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-xs outline-none focus:border-[#2855C5]"
                       />
                     </label>
                     <label className="text-xs font-bold text-[#101F49]">
-                      Break Buffer After (Minutes)
+                      {isAr ? 'فترة الراحة بعد الجلسة (بالدقائق)' : 'Break Buffer After (Minutes)'}
                       <input
                         type="number"
                         min={0}
@@ -1516,11 +1676,11 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
               ) : (
                 <div className="rounded-2xl bg-[#F8FAFC] p-4 border border-[#E2E8F0] space-y-3">
                   <p className="text-xs font-bold uppercase tracking-wider text-[#2855C5]">
-                    Event Schedule & Capacity
+                    {isAr ? 'جدول الفعالية والسعة' : 'Event Schedule & Capacity'}
                   </p>
                   <div className="grid gap-3 sm:grid-cols-4">
                     <label className="text-xs font-bold text-[#101F49] sm:col-span-2">
-                      Event Date
+                      {isAr ? 'تاريخ الفعالية' : 'Event Date'}
                       <input
                         type="date"
                         required
@@ -1530,7 +1690,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       />
                     </label>
                     <label className="text-xs font-bold text-[#101F49]">
-                      Start (HH:mm)
+                      {isAr ? 'وقت البدء' : 'Start (HH:mm)'}
                       <input
                         type="time"
                         required
@@ -1540,7 +1700,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       />
                     </label>
                     <label className="text-xs font-bold text-[#101F49]">
-                      End (HH:mm)
+                      {isAr ? 'وقت الانتهاء' : 'End (HH:mm)'}
                       <input
                         type="time"
                         required
@@ -1642,25 +1802,27 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                           <div className="grid gap-2 sm:grid-cols-2">
                             <input
                               type="text"
+                              dir="ltr"
                               value={sess.titleEn}
                               onChange={(e) =>
                                 setEventSessions((prev) =>
                                   prev.map((item, i) => (i === idx ? { ...item, titleEn: e.target.value } : item))
                                 )
                               }
-                              placeholder="Session title (English)"
-                              className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs outline-none"
+                              placeholder="Session title (EN)"
+                              className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs outline-none"
                             />
                             <input
                               type="text"
+                              dir="rtl"
                               value={sess.titleAr}
                               onChange={(e) =>
                                 setEventSessions((prev) =>
                                   prev.map((item, i) => (i === idx ? { ...item, titleAr: e.target.value } : item))
                                 )
                               }
-                              placeholder="عنوان الجلسة (عربي)"
-                              className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs outline-none"
+                              placeholder="عنوان الجلسة (AR)"
+                              className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs outline-none"
                             />
                           </div>
                           <div className="grid gap-2 sm:grid-cols-3">
@@ -1711,10 +1873,11 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     </div>
                   )}
 
-                  {/* Cancellation Policy */}
+                  {/* Cancellation Policy (EN & AR) */}
                   <div className="grid gap-2 sm:grid-cols-2">
                     <input
                       type="text"
+                      dir="ltr"
                       value={eventPolicyEn}
                       onChange={(e) => setEventPolicyEn(e.target.value)}
                       placeholder="Cancellation policy EN (optional)"
@@ -1722,6 +1885,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     />
                     <input
                       type="text"
+                      dir="rtl"
                       value={eventPolicyAr}
                       onChange={(e) => setEventPolicyAr(e.target.value)}
                       placeholder="سياسة الإلغاء بالعربية (اختياري)"
@@ -1855,8 +2019,8 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                         key={policy.type}
                         onClick={() => setRefundPolicyType(policy.type)}
                         className={`relative flex flex-col justify-between rounded-2xl border p-4 cursor-pointer transition text-left ${isSelected
-                            ? 'border-[#2855C5] bg-white shadow-sm ring-2 ring-[#2855C5]/20'
-                            : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                          ? 'border-[#2855C5] bg-white shadow-sm ring-2 ring-[#2855C5]/20'
+                          : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1] hover:bg-[#F8FAFC]'
                           }`}
                       >
                         <div>
@@ -1866,8 +2030,8 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                             </span>
                             <div
                               className={`flex size-4 items-center justify-center rounded-full border transition shrink-0 ${isSelected
-                                  ? 'border-[#2855C5] bg-[#2855C5] text-white'
-                                  : 'border-[#CBD5E1] bg-white'
+                                ? 'border-[#2855C5] bg-[#2855C5] text-white'
+                                : 'border-[#CBD5E1] bg-white'
                                 }`}
                             >
                               {isSelected && <Check size={10} strokeWidth={3} />}
@@ -1877,10 +2041,10 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                           {policy.badgeEn && (
                             <span
                               className={`inline-block mb-2 rounded-full px-2 py-0.5 text-[9px] font-bold ${policy.type === 'standard'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : policy.type === 'customer_friendly'
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-amber-100 text-amber-800'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : policy.type === 'customer_friendly'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'bg-amber-100 text-amber-800'
                                 }`}
                             >
                               {isAr ? policy.badgeAr : policy.badgeEn}
@@ -2040,8 +2204,8 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                         <div
                           key={mCode}
                           className={`rounded-lg border p-2.5 transition ${isSelected
-                              ? 'border-[#2855C5]/40 bg-[#F8FAFC]'
-                              : 'border-[#E2E8F0] bg-gray-50/60 opacity-70'
+                            ? 'border-[#2855C5]/40 bg-[#F8FAFC]'
+                            : 'border-[#E2E8F0] bg-gray-50/60 opacity-70'
                             }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -2129,11 +2293,11 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
 
               {/* Tags */}
               <label className="block text-xs font-bold text-[#101F49]">
-                Tags (Comma separated)
+                {isAr ? 'الوسوم (مفصولة بفاصلة)' : 'Tags (Comma separated)'}
                 <input
                   value={tagsStr}
                   onChange={(e) => setTagsStr(e.target.value)}
-                  placeholder="e.g. strategy, seo, branding, portfolio"
+                  placeholder={isAr ? 'مثال: تسويق، استراتيجية، ريادة أعمال' : 'e.g. strategy, seo, branding, portfolio'}
                   className="mt-1.5 w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-xs outline-none focus:border-[#2855C5]"
                 />
               </label>
@@ -2143,10 +2307,12 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
                     <label className="block text-xs font-bold text-[#101F49]">
-                      Client Intake Form &amp; Questions (أسئلة ونماذج إضافية من الخبير للعميل)
+                      {isAr ? 'أسئلة ونماذج إضافية من الخبير للعميل' : 'Client Intake Form & Questions'}
                     </label>
                     <p className="text-[11px] text-[#637084] mt-0.5">
-                      Ask clients for specific details or files upon booking. Answers can be text (string), PDF document, or image.
+                      {isAr
+                        ? 'اطلب من العملاء تفاصيل أو ملفات محددة عند الحجز (إجابة نصية، مستند PDF، أو صورة).'
+                        : 'Ask clients for specific details or files upon booking. Answers can be text (string), PDF document, or image.'}
                     </p>
                   </div>
                   <button
@@ -2164,13 +2330,15 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     }}
                     className="self-start sm:self-auto rounded-xl border border-[#2855C5] bg-[#E8EFFF] px-3 py-1.5 text-xs font-bold text-[#2855C5] hover:bg-[#2855C5] hover:text-white transition shrink-0"
                   >
-                    + Add Question
+                    {isAr ? '+ إضافة سؤال' : '+ Add Question'}
                   </button>
                 </div>
 
                 {intakeQuestions.length === 0 ? (
                   <p className="text-[11px] text-[#8b94a1] italic">
-                    No intake questions added yet. Click &ldquo;+ Add Question&rdquo; if you need information, a PDF, or an image from the client before the session.
+                    {isAr
+                      ? 'لم تتم إضافة أسئلة بعد. اضغط «+ إضافة سؤال» إذا كنت تحتاج معلومات أو ملف PDF أو صورة من العميل قبل الجلسة.'
+                      : 'No intake questions added yet. Click "+ Add Question" if you need information, a PDF, or an image from the client before the session.'}
                   </p>
                 ) : (
                   <div className="space-y-3 pt-1">
@@ -2223,13 +2391,17 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                             updated[idx].question = e.target.value
                             setIntakeQuestions(updated)
                           }}
-                          placeholder="e.g. Describe your current challenge, or upload your pitch deck (PDF) / design files (Image)"
+                          placeholder={
+                            isAr
+                              ? 'مثال: صف التحدي الحالي لديك، أو ارفع ملف العرض التقديمي (PDF) / التصميمات'
+                              : 'e.g. Describe your current challenge, or upload your pitch deck (PDF) / design files (Image)'
+                          }
                           className="w-full rounded-xl border border-[#E2E8F0] px-3 py-1.5 text-xs outline-none focus:border-[#2855C5]"
                         />
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                           <div className="flex items-center gap-2">
                             <span className="text-[11px] font-medium text-[#637084]">
-                              Answer Format:
+                              {isAr ? 'نوع الإجابة:' : 'Answer Format:'}
                             </span>
                             <select
                               value={q.type}
@@ -2240,9 +2412,9 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                               }}
                               className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 text-xs font-semibold text-[#101F49] outline-none"
                             >
-                              <option value="string">Text Answer (String) — إجابة نصية</option>
-                              <option value="pdf">PDF Document Upload — مستند PDF</option>
-                              <option value="image">Image File Upload — ملف صورة</option>
+                              <option value="string">{isAr ? 'إجابة نصية' : 'Text Answer (String)'}</option>
+                              <option value="pdf">{isAr ? 'رفع مستند PDF' : 'PDF Document Upload'}</option>
+                              <option value="image">{isAr ? 'رفع ملف صورة' : 'Image File Upload'}</option>
                             </select>
                           </div>
                           <label className="flex items-center gap-1.5 text-xs font-semibold text-[#101F49] cursor-pointer">
@@ -2256,7 +2428,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                               }}
                               className="size-3.5 rounded accent-[#2855C5]"
                             />
-                            Required (إلزامي)
+                            {isAr ? 'إلزامي' : 'Required'}
                           </label>
                         </div>
                       </div>
@@ -2276,7 +2448,9 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                     className="mt-0.5 size-4 rounded accent-[#2855C5]"
                   />
                   <span>
-                    I confirm this offer does not include any excluded services and does not make unverified &ldquo;accredited&rdquo; or &ldquo;officially recognized&rdquo; claims. *
+                    {isAr
+                      ? 'أقر بأن هذا العرض لا يتضمن أي خدمات مستبعدة ولا يقدم أي ادعاءات غير موثقة بالاعتماد أو الاعتراف الرسمي. *'
+                      : 'I confirm this offer does not include any excluded services and does not make unverified "accredited" or "officially recognized" claims. *'}
                   </span>
                 </label>
 
@@ -2288,7 +2462,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       onChange={(e) => setIsActive(e.target.checked)}
                       className="size-4 rounded accent-[#2855C5]"
                     />
-                    Active (Publish once approved by Admin)
+                    {isAr ? 'نشط (يُنشر فور موافقة الإدارة)' : 'Active (Publish once approved by Admin)'}
                   </label>
                   <label className="flex items-center gap-2 text-xs font-bold text-[#101F49] cursor-pointer">
                     <input
@@ -2297,7 +2471,7 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                       onChange={(e) => setIsMostBooked(e.target.checked)}
                       className="size-4 rounded accent-[#2855C5]"
                     />
-                    Mark as &ldquo;Most Booked&rdquo; badge
+                    {isAr ? 'تمييز بشارة «الأكثر حجزاً»' : 'Mark as "Most Booked" badge'}
                   </label>
                 </div>
               </div>
@@ -2316,13 +2490,68 @@ export function ServicesManager({ expertId, expertSlug, expertName }: ServicesMa
                   className="rounded-full bg-[#2855C5] px-6 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#101F49] disabled:opacity-50"
                 >
                   {saving
-                    ? isAr ? 'جاري الحفظ...' : 'Submitting...'
+                    ? isAr ? 'جاري الحفظ...' : 'Saving...'
                     : editingService
-                      ? isAr ? 'حفظ وإرسال للمراجعة' : 'Save & Submit for Review'
+                      ? isAr ? 'حفظ التغييرات' : 'Save Changes'
                       : isAr ? 'إرسال العرض للمراجعة' : 'Submit Offer for Review'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Pending Edit Request Announcement Modal (with Quick Pause option) */}
+      {pendingEditNotice && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setPendingEditNotice(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-[#E2E8F0] bg-white p-6 sm:p-7 shadow-2xl space-y-4 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto grid size-12 place-items-center rounded-full bg-amber-100 text-amber-800">
+              <ShieldAlert size={22} />
+            </div>
+            <h3 className="text-base font-bold text-[#101F49]">
+              {isAr ? 'تم إرسال طلب التعديل لمراجعة الإدارة' : 'Edit Request Submitted for Review'}
+            </h3>
+            <p className="text-xs text-[#637084] leading-relaxed">
+              {isAr
+                ? 'ستبقى خدمتك ظاهرة كما هي بالبيانات المعتمدة السابقة حتى تتم الموافقة على التعديلات من الإدارة. إذا كنت لا ترغب في أن يرى العملاء البيانات القديمة خلال فترة المراجعة، يمكنك إيقاف الخدمة مؤقتاً (سيؤدي ذلك إلى إخفائها من السوق).'
+                : 'Your service will stay live as-is with the previous approved info until your edit request is approved by admin. If you don’t want anyone to see the old data in the meantime, you can pause the service (this will hide it from the market).'}
+            </p>
+            {!pendingEditNotice.isActive && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
+                {isAr
+                  ? 'تم إيقاف الخدمة مؤقتاً وإخفاؤها من السوق. يمكنك إعادة نشرها في أي وقت.'
+                  : 'This service is now paused and hidden from the market. You can resume it anytime.'}
+              </div>
+            )}
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+              {pendingEditNotice.isActive && (
+                <button
+                  type="button"
+                  disabled={togglingPauseId === pendingEditNotice.serviceId}
+                  onClick={() => handleTogglePause(pendingEditNotice.serviceId, false)}
+                  className="w-full sm:w-auto rounded-full border border-amber-300 bg-amber-50 px-5 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 transition disabled:opacity-50"
+                >
+                  {togglingPauseId === pendingEditNotice.serviceId
+                    ? isAr ? 'جاري الإيقاف...' : 'Pausing...'
+                    : isAr ? 'إيقاف الخدمة مؤقتاً (إخفاء من السوق)' : 'Pause Service (Hide from Market)'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPendingEditNotice(null)}
+                className="w-full sm:w-auto rounded-full bg-[#101F49] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#2855C5] transition"
+              >
+                {pendingEditNotice.isActive
+                  ? isAr ? 'إبقاء الخدمة نشطة وإغلاق' : 'Keep Live & Done'
+                  : isAr ? 'تم' : 'Done'}
+              </button>
+            </div>
           </div>
         </div>
       )}

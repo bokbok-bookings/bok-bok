@@ -373,20 +373,64 @@ export async function PUT(request: Request) {
     if (body.isMostBooked !== undefined) updateDoc.isMostBooked = Boolean(body.isMostBooked)
     if (body.sortOrder !== undefined) updateDoc.sortOrder = Number(body.sortOrder)
 
-    // Check if core content was changed. Operational changes (like eventStatus or capacity) on already approved services do not reset approval status.
-    const isCoreContentChanged =
-      JSON.stringify(existing.title) !== JSON.stringify(sanitizedTitle) ||
-      JSON.stringify(existing.description) !== JSON.stringify(sanitizedDescription) ||
-      existing.categorySlug !== validation.value.categorySlug ||
-      existing.subcategorySlug !== validation.value.subcategorySlug ||
-      existing.bookingType !== validation.value.bookingType
+    // Only edits to thumbnailUrl, title, description, or whatYouWillGet require admin re-review.
+    // All other edits (pricing, duration, schedule, category, audience, tags, intake, etc.) apply automatically.
+    const normStr = (v?: string | null) => (v || '').trim()
+    const normLoc = (v?: { en?: string; ar?: string } | null) => ({
+      en: normStr(v?.en),
+      ar: normStr(v?.ar),
+    })
+    const normOutcomes = (list?: Array<string | { en?: string; ar?: string }> | null) =>
+      (Array.isArray(list) ? list : []).map((item) =>
+        typeof item === 'string'
+          ? { en: normStr(item), ar: normStr(item) }
+          : normLoc(item)
+      )
 
-    if (
-      auth.session.role !== 'admin' &&
-      isCoreContentChanged
-    ) {
-      updateDoc.approvalStatus = 'pending'
-      updateDoc.rejectionReason = null
+    const existingThumb = normStr(existing.thumbnailUrl)
+    const nextThumb = validation.unset.includes('thumbnailUrl')
+      ? ''
+      : normStr(validation.value.thumbnailUrl)
+
+    const needsAdminReview =
+      existingThumb !== nextThumb ||
+      JSON.stringify(normLoc(existing.title)) !== JSON.stringify(normLoc(sanitizedTitle)) ||
+      JSON.stringify(normLoc(existing.description)) !== JSON.stringify(normLoc(sanitizedDescription)) ||
+      JSON.stringify(normOutcomes(existing.whatYouWillGet)) !==
+        JSON.stringify(normOutcomes(validation.value.whatYouWillGet))
+
+    const isAlreadyApproved = existing.approvalStatus === 'approved'
+    let savedAsPendingEdit = false
+
+    if (auth.session.role !== 'admin' && needsAdminReview) {
+      if (isAlreadyApproved) {
+        // Keep the approved service live with its previous approved content; store edits as a pending edit request.
+        savedAsPendingEdit = true
+        delete updateDoc.title
+        delete updateDoc.description
+        delete updateDoc.whatYouWillGet
+        delete updateDoc.thumbnailUrl
+        updateDoc.approvalStatus = 'approved'
+        updateDoc.hasPendingEdit = true
+        updateDoc.pendingEdit = {
+          title: sanitizedTitle,
+          description: sanitizedDescription,
+          whatYouWillGet: validation.value.whatYouWillGet || [],
+          thumbnailUrl: nextThumb,
+          submittedAt: new Date(),
+        }
+        updateDoc.pendingEditRejectionReason = null
+      } else {
+        updateDoc.approvalStatus = 'pending'
+        updateDoc.rejectionReason = null
+      }
+    } else if (auth.session.role === 'admin') {
+      updateDoc.hasPendingEdit = false
+      updateDoc.pendingEdit = null
+      updateDoc.pendingEditRejectionReason = null
+      if (existing.approvalStatus) {
+        updateDoc.approvalStatus = existing.approvalStatus
+      }
     } else if (existing.approvalStatus) {
       updateDoc.approvalStatus = existing.approvalStatus
     }
@@ -404,7 +448,7 @@ export async function PUT(request: Request) {
       delete updateDoc.location
       unsets.location = ''
     }
-    if (validation.unset.includes('thumbnailUrl')) {
+    if (validation.unset.includes('thumbnailUrl') && !savedAsPendingEdit) {
       delete updateDoc.thumbnailUrl
       unsets.thumbnailUrl = ''
     }
@@ -423,9 +467,15 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: isCoreContentChanged && auth.session.role !== 'admin'
-        ? 'Service updated and submitted for admin review'
-        : 'Service updated successfully',
+      pendingEdit: savedAsPendingEdit,
+      requiresReview: Boolean(needsAdminReview && auth.session.role !== 'admin'),
+      serviceId: serviceObjId.toString(),
+      isActive: updateDoc.isActive !== undefined ? Boolean(updateDoc.isActive) : Boolean(existing.isActive),
+      message: savedAsPendingEdit
+        ? 'Edit request submitted for admin review. Your service remains live with its previous approved info until approved.'
+        : needsAdminReview && auth.session.role !== 'admin'
+          ? 'Service updated and submitted for admin review'
+          : 'Service updated successfully',
     })
   } catch (error: any) {
     return NextResponse.json(

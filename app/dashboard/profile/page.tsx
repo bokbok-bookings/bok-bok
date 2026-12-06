@@ -10,6 +10,7 @@ import {
   isAllowedMvpSubcategory,
 } from '@/lib/data/categories'
 import { CloudinaryUploadWidget } from '@/components/ui/cloudinary-upload-widget'
+import { useLanguage } from '@/lib/i18n/language-context'
 import { Lock, Plus, Trash2, FileText, Building2, UserCheck, CreditCard, CheckCircle2, Clock } from 'lucide-react'
 
 interface CertificateItem {
@@ -20,6 +21,7 @@ interface CertificateItem {
 
 export default function ExpertProfilePage() {
   const router = useRouter()
+  const { isAr, locale, localeHref } = useLanguage()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -170,7 +172,7 @@ export default function ExpertProfilePage() {
 
   const handleAddCertificate = () => {
     if (!newCertTitle.trim() || !newCertUrl) {
-      alert('Please enter a certificate title and upload the file (PDF or image).')
+      alert(locale('Please enter a certificate title and upload the file (PDF or image).', 'يرجى إدخال عنوان الشهادة ورفع الملف (PDF أو صورة).'))
       return
     }
     setCertificates((prev) => [
@@ -200,17 +202,17 @@ export default function ExpertProfilePage() {
     const hasBank = Boolean(accountNumber.trim() || iban.trim())
 
     if (!hasInstapay && !hasBank) {
-      setErrorMessage('Please provide at least one payout method (InstaPay or Bank Account).')
+      setErrorMessage(locale('Please provide at least one payout method (InstaPay or Bank Account).', 'يرجى إضافة وسيلة استلام أرباح واحدة على الأقل (إنستاباي أو حساب بنكي).'))
       setSaving(false)
       return
     }
     if (preferredPayoutMethod === 'instapay' && !hasInstapay) {
-      setErrorMessage('Please enter your InstaPay handle or phone number since InstaPay is selected as preferred.')
+      setErrorMessage(locale('Please enter your InstaPay handle or phone number since InstaPay is selected as preferred.', 'يرجى إدخال عنوان إنستاباي أو رقم الهاتف لأن إنستاباي هو الوسيلة المفضلة.'))
       setSaving(false)
       return
     }
     if (preferredPayoutMethod === 'bank_account' && !hasBank) {
-      setErrorMessage('Please enter your Bank Account Number or IBAN since Bank Account is selected as preferred.')
+      setErrorMessage(locale('Please enter your Bank Account Number or IBAN since Bank Account is selected as preferred.', 'يرجى إدخال رقم الحساب البنكي أو الآيبان لأن الحساب البنكي هو الوسيلة المفضلة.'))
       setSaving(false)
       return
     }
@@ -288,8 +290,11 @@ export default function ExpertProfilePage() {
         setSavedPendingReview(isPending)
         setMessage(
           isPending
-            ? 'Info saved! Critical changes (name, description, certificates, etc.) have been submitted for admin review.'
-            : 'Info saved successfully!'
+            ? locale(
+                'Info saved! Critical changes (name, description, certificates, etc.) have been submitted for admin review.',
+                'تم الحفظ! تم إرسال التعديلات الأساسية (الاسم، الوصف، الشهادات، إلخ) لمراجعة الإدارة.'
+              )
+            : locale('Info saved successfully!', 'تم حفظ البيانات بنجاح!')
         )
         setSaveModalOpen(true)
         setProfile((prev: any) =>
@@ -304,26 +309,36 @@ export default function ExpertProfilePage() {
         )
         router.refresh()
       } else {
-        setErrorMessage(json.error || 'Failed to update info')
+        setErrorMessage(json.error || locale('Failed to update info', 'فشل تحديث البيانات'))
       }
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Error updating info')
+      setErrorMessage(err?.message || locale('Error updating info', 'حدث خطأ أثناء تحديث البيانات'))
     } finally {
       setSaving(false)
     }
   }
 
   if (loading) {
-    return <div className="p-12 text-center text-xs text-muted-foreground">Loading info...</div>
+    return (
+      <div className="p-12 text-center text-xs text-muted-foreground">
+        {locale('Loading info...', 'جاري تحميل البيانات...')}
+      </div>
+    )
   }
 
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="flex items-center justify-between border-b border-border pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-primary">Info</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-primary">
+            {locale('Info', 'المعلومات والإعدادات')}
+          </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Manage your <BokBok /> account details, verification documents, payout preferences, and directory info.
+            {isAr ? (
+              <>إدارة بيانات حسابك على <BokBok />، مستندات التوثيق، طرق استلام الأرباح، ومعلومات ملفك العام.</>
+            ) : (
+              <>Manage your <BokBok /> account details, verification documents, payout preferences, and directory info.</>
+            )}
           </p>
         </div>
         {profile?.slug && (
@@ -332,20 +347,25 @@ export default function ExpertProfilePage() {
               type="button"
               onClick={() => {
                 if (typeof window === 'undefined') return
-                const url = `${window.location.origin}/experts/${profile.slug}?ref=${encodeURIComponent(profile.slug)}`
+                const url = `${window.location.origin}${isAr ? '/ar' : ''}/experts/${profile.slug}?ref=${encodeURIComponent(profile.slug)}`
                 navigator.clipboard.writeText(url)
-                setMessage('Personal referral link copied! Clients booking within 30 days count as your direct referrals.')
+                setMessage(
+                  locale(
+                    'Personal referral link copied! Clients booking within 30 days count as your direct referrals.',
+                    'تم نسخ رابط الإحالة الشخصي! العملاء الذين يحجزون خلال 30 يوماً يُحتسبون كإحالة مباشرة لك.'
+                  )
+                )
               }}
               className="rounded-full bg-[#14243b] px-4 py-2 text-xs font-bold text-white hover:bg-[#2855C5] transition"
             >
-              Copy Referral Link
+              {locale('Copy Referral Link', 'نسخ رابط الإحالة')}
             </button>
             <Link
-              href={`/experts/${profile.slug}`}
+              href={localeHref(`/experts/${profile.slug}`)}
               target="_blank"
               className="rounded-full border border-border bg-surface px-4 py-2 text-xs font-bold text-primary hover:border-primary"
             >
-              Preview Profile ↗
+              {locale('Preview Profile ↗', 'معاينة الملف العام ↗')}
             </Link>
           </div>
         )}
@@ -355,9 +375,14 @@ export default function ExpertProfilePage() {
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3 text-xs text-amber-900">
           <Clock size={16} className="shrink-0 text-amber-600 mt-0.5" />
           <div>
-            <p className="font-bold">Info Update Under Admin Review</p>
+            <p className="font-bold">
+              {locale('Info Update Under Admin Review', 'تحديث البيانات قيد مراجعة الإدارة')}
+            </p>
             <p className="mt-0.5 text-amber-800/90">
-              Your recent edits to critical profile fields (name, description, certificates, or verification documents) are awaiting admin approval before appearing on your public profile.
+              {locale(
+                'Your recent edits to critical profile fields (name, description, certificates, or verification documents) are awaiting admin approval before appearing on your public profile.',
+                'تعديلاتك الأخيرة على الحقول الأساسية (الاسم، الوصف، الشهادات، أو مستندات التوثيق) بانتظار موافقة الإدارة قبل ظهورها في صفحتك العامة.'
+              )}
             </p>
           </div>
         </div>
@@ -365,7 +390,9 @@ export default function ExpertProfilePage() {
 
       {profile?.pendingInfoRejectionReason && !profile?.hasPendingInfoUpdate && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
-          <p className="font-bold">Previous Info Update Feedback:</p>
+          <p className="font-bold">
+            {locale('Previous Info Update Feedback:', 'ملاحظات الإدارة على التحديث السابق:')}
+          </p>
           <p className="mt-0.5">{profile.pendingInfoRejectionReason}</p>
         </div>
       )}
@@ -402,22 +429,28 @@ export default function ExpertProfilePage() {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-primary">
-                  Homepage Spotlight Status
+                  {locale('Homepage Spotlight Status', 'حالة الظهور في الصفحة الرئيسية')}
                 </h3>
                 {profile?.featuredHome ? (
                   <span className="rounded-full bg-amber-400/30 border border-amber-500/40 px-2.5 py-0.5 text-[10px] font-black text-amber-950 uppercase tracking-wider">
-                    Featured on Home
+                    {locale('Featured on Home', 'مميز في الرئيسية')}
                   </span>
                 ) : (
                   <span className="rounded-full bg-muted border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                    Standard Directory
+                    {locale('Standard Directory', 'الدليل العام')}
                   </span>
                 )}
               </div>
               <p className="mt-1 text-xs text-muted-foreground leading-relaxed max-w-xl">
                 {profile?.featuredHome
-                  ? 'Congratulations! Your profile is actively featured in the "Meet vetted specialists" showcase on the BokBok homepage, giving you maximum client visibility.'
-                  : 'Platform administrators curate standout and verified specialists to be spotlighted directly on the BokBok homepage.'}
+                  ? locale(
+                      'Congratulations! Your profile is actively featured in the "Meet vetted specialists" showcase on the BokBok homepage, giving you maximum client visibility.',
+                      'تهانينا! ملفك الشخصي معروض حالياً ضمن الخبراء المميزين في الصفحة الرئيسية لبوك بوك مما يمنحك أعلى ظهور للعملاء.'
+                    )
+                  : locale(
+                      'Platform administrators curate standout and verified specialists to be spotlighted directly on the BokBok homepage.',
+                      'تختار إدارة المنصة الخبراء المتميزين والموثقين للظهور مباشرة في الصفحة الرئيسية لبوك بوك.'
+                    )}
               </p>
             </div>
           </div>
@@ -426,11 +459,11 @@ export default function ExpertProfilePage() {
             {profile?.featuredHome ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1.5 text-xs font-bold text-emerald-800">
                 <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                Live on Homepage
+                {locale('Live on Homepage', 'نشط في الرئيسية')}
               </span>
             ) : (
               <span className="text-[11px] font-semibold text-muted-foreground italic">
-                Curated by Admin
+                {locale('Curated by Admin', 'تُدار بواسطة الإدارة')}
               </span>
             )}
           </div>
@@ -449,7 +482,7 @@ export default function ExpertProfilePage() {
               <img src={image} alt="Profile" className="size-full object-cover" />
             ) : (
               <div className="grid size-full place-items-center text-xs font-black text-muted-foreground">
-                PHOTO
+                {locale('PHOTO', 'صورة')}
               </div>
             )}
           </div>
@@ -462,18 +495,26 @@ export default function ExpertProfilePage() {
               onSuccess={(result) => {
                 setImage(result.url)
                 setErrorMessage('')
-                setMessage('Photo uploaded. Click "Save Info Changes" below to apply.')
+                setMessage(
+                  locale(
+                    'Photo uploaded. Click "Save Info Changes" below to apply.',
+                    'تم رفع الصورة. اضغط على «حفظ التغييرات» بالأسفل لتطبيقها.'
+                  )
+                )
               }}
             >
               <button
                 type="button"
                 className="inline-block cursor-pointer rounded-full border border-border bg-surface px-4 py-2 text-xs font-bold text-primary hover:border-primary hover:shadow-sm transition"
               >
-                Change Profile Photo
+                {locale('Change Profile Photo', 'تغيير الصورة الشخصية')}
               </button>
             </CloudinaryUploadWidget>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Displayed in your dashboard avatar circle and public directory card.
+              {locale(
+                'Displayed in your dashboard avatar circle and public directory card.',
+                'تظهر في لوحة التحكم وفي بطاقتك في الدليل العام.'
+              )}
             </p>
           </div>
         </div>
@@ -483,16 +524,16 @@ export default function ExpertProfilePage() {
           <button
             type="button"
             onClick={() => setAccountType('expert')}
-            className={`flex items-center gap-3 rounded-2xl border p-3.5 text-left transition ${accountType === 'expert'
+            className={`flex items-center gap-3 rounded-2xl border p-3.5 text-start transition ${accountType === 'expert'
               ? 'border-primary bg-primary text-white'
               : 'border-border bg-background text-foreground hover:border-primary'
               }`}
           >
             <UserCheck size={16} className={accountType === 'expert' ? 'text-accent' : 'text-primary'} />
             <div>
-              <p className="text-xs font-bold">Individual Expert</p>
+              <p className="text-xs font-bold">{locale('Individual Expert', 'خبير فردي')}</p>
               <p className={`text-[10px] ${accountType === 'expert' ? 'text-white/75' : 'text-muted-foreground'}`}>
-                National ID / Passport
+                {locale('National ID / Passport', 'بطاقة الرقم القومي / جواز السفر')}
               </p>
             </div>
           </button>
@@ -500,16 +541,16 @@ export default function ExpertProfilePage() {
           <button
             type="button"
             onClick={() => setAccountType('organization')}
-            className={`flex items-center gap-3 rounded-2xl border p-3.5 text-left transition ${accountType === 'organization'
+            className={`flex items-center gap-3 rounded-2xl border p-3.5 text-start transition ${accountType === 'organization'
               ? 'border-primary bg-primary text-white'
               : 'border-border bg-background text-foreground hover:border-primary'
               }`}
           >
             <Building2 size={16} className={accountType === 'organization' ? 'text-accent' : 'text-primary'} />
             <div>
-              <p className="text-xs font-bold">Organization (مؤسسة)</p>
+              <p className="text-xs font-bold">{locale('Organization', 'مؤسسة / شركة')}</p>
               <p className={`text-[10px] ${accountType === 'organization' ? 'text-white/75' : 'text-muted-foreground'}`}>
-                سجل تجاري & رقم ضريبي
+                {locale('Commercial Register & Tax ID', 'سجل تجاري ورقم ضريبي')}
               </p>
             </div>
           </button>
@@ -518,7 +559,7 @@ export default function ExpertProfilePage() {
         {/* First Name (fName) & Last Name (lName) */}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-bold text-primary">
-            First Name (fName) *
+            {locale('First Name *', 'الاسم الأول *')}
             <input
               required
               value={fName}
@@ -527,7 +568,7 @@ export default function ExpertProfilePage() {
             />
           </label>
           <label className="text-xs font-bold text-primary">
-            Last Name (lName) *
+            {locale('Last Name *', 'اسم العائلة *')}
             <input
               required
               value={lName}
@@ -539,21 +580,21 @@ export default function ExpertProfilePage() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-bold text-primary">
-            Professional Headline *
+            {locale('Professional Headline *', 'المسمى المهني *')}
             <input
               required
               value={role}
               onChange={(e) => setRole(e.target.value)}
-              placeholder="e.g. Marketing Strategy Consultant"
+              placeholder={locale('e.g. Marketing Strategy Consultant', 'مثال: مستشار استراتيجيات التسويق')}
               className="mt-1.5 w-full rounded-xl border border-border px-3.5 py-2.5 text-xs outline-none focus:border-accent"
             />
           </label>
           <label className="text-xs font-bold text-primary">
-            Location
+            {locale('Location', 'الموقع')}
             <input
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="e.g. Cairo, Egypt or Remote"
+              placeholder={locale('e.g. Cairo, Egypt or Remote', 'مثال: القاهرة، مصر أو عن بُعد')}
               className="mt-1.5 w-full rounded-xl border border-border px-3.5 py-2.5 text-xs outline-none focus:border-accent"
             />
           </label>
@@ -561,18 +602,18 @@ export default function ExpertProfilePage() {
 
         {/* Admin-Only Phone & WhatsApp */}
         <div className="rounded-2xl border border-border bg-muted/30 p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-1.5">
               <Lock size={13} className="text-accent" />
-              Admin Contact (Phone & WhatsApp)
+              {locale('Admin Contact (Phone & WhatsApp)', 'بيانات التواصل للإدارة (الهاتف وواتساب)')}
             </span>
             <span className="rounded-full bg-secondary border border-accent/40 px-2.5 py-0.5 text-[10px] font-bold text-primary">
-              Admin Only • Hidden from Clients
+              {locale('Admin Only • Hidden from Clients', 'للإدارة فقط • مخفي عن العملاء')}
             </span>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-xs font-bold text-primary">
-              Phone Number
+              {locale('Phone Number', 'رقم الهاتف')}
               <input
                 type="tel"
                 value={phone}
@@ -582,7 +623,7 @@ export default function ExpertProfilePage() {
               />
             </label>
             <label className="text-xs font-bold text-primary">
-              WhatsApp Number
+              {locale('WhatsApp Number', 'رقم الواتساب')}
               <input
                 type="tel"
                 value={whatsapp}
@@ -599,35 +640,35 @@ export default function ExpertProfilePage() {
           <div className="flex items-center justify-between">
             <span className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-1.5">
               <CreditCard size={14} className="text-accent" />
-              Payout Preferences (InstaPay or Bank Account)
+              {locale('Payout Preferences (InstaPay or Bank Account)', 'تفضيلات استلام الأرباح (إنستاباي أو حساب بنكي)')}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => setPreferredPayoutMethod('instapay')}
-              className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition text-left ${preferredPayoutMethod === 'instapay'
+              className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition text-start ${preferredPayoutMethod === 'instapay'
                 ? 'border-primary bg-primary text-white'
                 : 'border-border bg-surface text-foreground hover:border-primary'
                 }`}
             >
-              Prefer InstaPay
+              {locale('Prefer InstaPay', 'أفضّل إنستاباي')}
             </button>
             <button
               type="button"
               onClick={() => setPreferredPayoutMethod('bank_account')}
-              className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition text-left ${preferredPayoutMethod === 'bank_account'
+              className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition text-start ${preferredPayoutMethod === 'bank_account'
                 ? 'border-primary bg-primary text-white'
                 : 'border-border bg-surface text-foreground hover:border-primary'
                 }`}
             >
-              Prefer Bank Account
+              {locale('Prefer Bank Account', 'أفضّل التحويل البنكي')}
             </button>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-xs font-bold text-primary sm:col-span-2">
-              InstaPay Address / Phone {preferredPayoutMethod === 'instapay' ? '*' : '(Optional)'}
+              {locale('InstaPay Address / Phone', 'عنوان إنستاباي / رقم الهاتف')} {preferredPayoutMethod === 'instapay' ? '*' : locale('(Optional)', '(اختياري)')}
               <input
                 required={preferredPayoutMethod === 'instapay'}
                 value={instapayUsername}
@@ -637,34 +678,34 @@ export default function ExpertProfilePage() {
               />
             </label>
             <label className="text-xs font-bold text-primary">
-              Bank Name (Optional)
+              {locale('Bank Name (Optional)', 'اسم البنك (اختياري)')}
               <input
                 value={bankName}
                 onChange={(e) => setBankName(e.target.value)}
-                placeholder="e.g. CIB, QNB"
+                placeholder={locale('e.g. CIB, QNB', 'مثال: CIB، QNB، البنك الأهلي')}
                 className="mt-1.5 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-xs outline-none focus:border-accent"
               />
             </label>
             <label className="text-xs font-bold text-primary">
-              Account Holder Name (Optional)
+              {locale('Account Holder Name (Optional)', 'اسم صاحب الحساب (اختياري)')}
               <input
                 value={accountHolderName}
                 onChange={(e) => setAccountHolderName(e.target.value)}
-                placeholder="Account holder name"
+                placeholder={locale('Account holder name', 'الاسم كما هو مسجل في البنك')}
                 className="mt-1.5 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-xs outline-none focus:border-accent"
               />
             </label>
             <label className="text-xs font-bold text-primary">
-              Account Number (Optional)
+              {locale('Account Number (Optional)', 'رقم الحساب (اختياري)')}
               <input
                 value={accountNumber}
                 onChange={(e) => setAccountNumber(e.target.value)}
-                placeholder="Account number"
+                placeholder={locale('Account number', 'رقم الحساب البنكي')}
                 className="mt-1.5 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-xs outline-none focus:border-accent"
               />
             </label>
             <label className="text-xs font-bold text-primary">
-              IBAN (Optional)
+              {locale('IBAN (Optional)', 'رقم الآيبان IBAN (اختياري)')}
               <input
                 value={iban}
                 onChange={(e) => setIban(e.target.value)}
@@ -679,7 +720,7 @@ export default function ExpertProfilePage() {
         <div className="rounded-2xl border border-border p-4 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-xs font-bold text-primary">
-              Primary Category
+              {locale('Primary Category', 'التصنيف الرئيسي')}
               <select
                 value={categorySlug}
                 onChange={(e) => {
@@ -691,13 +732,13 @@ export default function ExpertProfilePage() {
               >
                 {categoriesList.map((c) => (
                   <option key={c.slug} value={c.slug}>
-                    {c.title?.en || c.name?.en} — {c.title?.ar || c.name?.ar}
+                    {isAr ? (c.title?.ar || c.name?.ar || c.title?.en) : (c.title?.en || c.name?.en)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="text-xs font-bold text-primary">
-              Primary Subcategory
+              {locale('Primary Subcategory', 'التصنيف الفرعي')}
               <select
                 value={subcategorySlug}
                 onChange={(e) => setSubcategorySlug(e.target.value)}
@@ -705,7 +746,7 @@ export default function ExpertProfilePage() {
               >
                 {(selectedCategory?.subcategories || []).map((sub: any) => (
                   <option key={sub.slug} value={sub.slug}>
-                    {sub.title?.en || sub.name?.en} — {sub.title?.ar || sub.name?.ar}
+                    {isAr ? (sub.title?.ar || sub.name?.ar || sub.title?.en) : (sub.title?.en || sub.name?.en)}
                   </option>
                 ))}
               </select>
@@ -720,26 +761,26 @@ export default function ExpertProfilePage() {
             >
               <Plus size={14} className="text-accent" />
               {showSuggestCategory
-                ? 'Hide category / subcategory suggestion'
-                : 'Suggest adding a new category or subcategory'}
+                ? locale('Hide category / subcategory suggestion', 'إخفاء اقتراح تصنيف جديد')
+                : locale('Suggest adding a new category or subcategory', 'اقتراح إضافة تصنيف رئيسي أو فرعي جديد')}
             </button>
             {showSuggestCategory && (
               <div className="mt-3 grid gap-3 sm:grid-cols-2 rounded-xl border border-border bg-muted/30 p-3.5">
                 <label className="text-xs font-bold text-primary">
-                  Suggested Category
+                  {locale('Suggested Category', 'التصنيف المقترح')}
                   <input
                     value={suggestedCategoryName}
                     onChange={(e) => setSuggestedCategoryName(e.target.value)}
-                    placeholder="e.g. Sustainability"
+                    placeholder={locale('e.g. Sustainability', 'مثال: الاستدامة')}
                     className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs outline-none focus:border-accent"
                   />
                 </label>
                 <label className="text-xs font-bold text-primary">
-                  Suggested Subcategory
+                  {locale('Suggested Subcategory', 'التصنيف الفرعي المقترح')}
                   <input
                     value={suggestedSubcategoryName}
                     onChange={(e) => setSuggestedSubcategoryName(e.target.value)}
-                    placeholder="e.g. ESG Advisory"
+                    placeholder={locale('e.g. ESG Advisory', 'مثال: استشارات الحوكمة والبيئة')}
                     className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs outline-none focus:border-accent"
                   />
                 </label>
@@ -752,18 +793,18 @@ export default function ExpertProfilePage() {
         <div className="rounded-2xl border border-border bg-muted/30 p-4 space-y-3">
           <h3 className="text-xs font-black uppercase tracking-wider text-primary">
             {accountType === 'organization'
-              ? 'Organization Legal Info (سجل تجاري & رقم ضريبي)'
-              : 'Verification Documents (National ID / Passport)'}
+              ? locale('Organization Legal Info (Commercial Register & Tax ID)', 'البيانات القانونية للمؤسسة (السجل التجاري والرقم الضريبي)')
+              : locale('Verification Documents (National ID / Passport)', 'مستندات التحقق (البطاقة الشخصية / جواز السفر)')}
           </h3>
           {accountType === 'organization' ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-primary">
-                  سجل تجاري (Commercial Register No.)
+                  {locale('Commercial Register No.', 'رقم السجل التجاري')}
                   <input
                     value={commercialRegisterNumber}
                     onChange={(e) => setCommercialRegisterNumber(e.target.value)}
-                    placeholder="رقم السجل التجاري"
+                    placeholder={locale('Commercial register number', 'رقم السجل التجاري')}
                     className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs outline-none focus:border-accent"
                   />
                 </label>
@@ -777,18 +818,20 @@ export default function ExpertProfilePage() {
                     type="button"
                     className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-primary hover:border-primary"
                   >
-                    {commercialRegisterUrl ? '✓ سجل تجاري Uploaded (Replace)' : 'Upload سجل تجاري'}
+                    {commercialRegisterUrl
+                      ? locale('✓ Commercial Register Uploaded (Replace)', '✓ تم رفع السجل التجاري (استبدال)')
+                      : locale('Upload Commercial Register', 'رفع السجل التجاري')}
                   </button>
                 </CloudinaryUploadWidget>
               </div>
 
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-primary">
-                  رقم ضريبي (Tax Number)
+                  {locale('Tax Number', 'الرقم الضريبي')}
                   <input
                     value={taxNumber}
                     onChange={(e) => setTaxNumber(e.target.value)}
-                    placeholder="الرقم الضريبي"
+                    placeholder={locale('Tax number', 'الرقم الضريبي')}
                     className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs outline-none focus:border-accent"
                   />
                 </label>
@@ -802,7 +845,9 @@ export default function ExpertProfilePage() {
                     type="button"
                     className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-primary hover:border-primary"
                   >
-                    {taxIdDocumentUrl ? '✓ بطاقة ضريبية Uploaded (Replace)' : 'Upload بطاقة ضريبية'}
+                    {taxIdDocumentUrl
+                      ? locale('✓ Tax Card Uploaded (Replace)', '✓ تم رفع البطاقة الضريبية (استبدال)')
+                      : locale('Upload Tax Card', 'رفع البطاقة الضريبية')}
                   </button>
                 </CloudinaryUploadWidget>
               </div>
@@ -810,7 +855,9 @@ export default function ExpertProfilePage() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex items-center justify-between rounded-xl border border-border bg-surface p-3">
-                <span className="text-xs font-bold text-primary">National ID / Passport (Front)</span>
+                <span className="text-xs font-bold text-primary">
+                  {locale('National ID / Passport (Front)', 'البطاقة / جواز السفر (الوجه الأمامي)')}
+                </span>
                 <CloudinaryUploadWidget
                   folder="bokbok/national_ids"
                   fallbackType="id_document"
@@ -820,12 +867,16 @@ export default function ExpertProfilePage() {
                     type="button"
                     className="text-xs font-bold text-primary underline"
                   >
-                    {nationalIdFrontUrl ? '✓ Replace Front' : 'Upload Front'}
+                    {nationalIdFrontUrl
+                      ? locale('✓ Replace Front', '✓ استبدال الأمامي')
+                      : locale('Upload Front', 'رفع الأمامي')}
                   </button>
                 </CloudinaryUploadWidget>
               </div>
               <div className="flex items-center justify-between rounded-xl border border-border bg-surface p-3">
-                <span className="text-xs font-bold text-primary">National ID (Back)</span>
+                <span className="text-xs font-bold text-primary">
+                  {locale('National ID (Back)', 'البطاقة الشخصية (الظهر)')}
+                </span>
                 <CloudinaryUploadWidget
                   folder="bokbok/national_ids"
                   fallbackType="id_document"
@@ -835,7 +886,9 @@ export default function ExpertProfilePage() {
                     type="button"
                     className="text-xs font-bold text-primary underline"
                   >
-                    {nationalIdBackUrl ? '✓ Replace Back' : 'Upload Back'}
+                    {nationalIdBackUrl
+                      ? locale('✓ Replace Back', '✓ استبدال الظهر')
+                      : locale('Upload Back', 'رفع الظهر')}
                   </button>
                 </CloudinaryUploadWidget>
               </div>
@@ -846,7 +899,7 @@ export default function ExpertProfilePage() {
         {/* Optional Certificates */}
         <div className="rounded-2xl border border-border p-4 space-y-3">
           <h3 className="text-xs font-black uppercase tracking-wider text-primary">
-            Certificates (Optional)
+            {locale('Certificates (Optional)', 'الشهادات والاعتمادات (اختياري)')}
           </h3>
           {certificates.length > 0 && (
             <div className="space-y-2">
@@ -880,11 +933,11 @@ export default function ExpertProfilePage() {
           )}
           <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto] items-end">
             <label className="text-xs font-bold text-primary">
-              Certificate Title
+              {locale('Certificate Title', 'اسم الشهادة')}
               <input
                 value={newCertTitle}
                 onChange={(e) => setNewCertTitle(e.target.value)}
-                placeholder="e.g. PMP Certified"
+                placeholder={locale('e.g. PMP Certified', 'مثال: شهادة PMP')}
                 className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-none focus:border-accent"
               />
             </label>
@@ -902,7 +955,9 @@ export default function ExpertProfilePage() {
                 type="button"
                 className="rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-bold text-primary hover:border-primary"
               >
-                {newCertUrl ? '✓ File Selected' : 'Upload PDF/Image'}
+                {newCertUrl
+                  ? locale('✓ File Selected', '✓ تم اختيار الملف')
+                  : locale('Upload PDF/Image', 'رفع PDF / صورة')}
               </button>
             </CloudinaryUploadWidget>
             <button
@@ -910,7 +965,7 @@ export default function ExpertProfilePage() {
               onClick={handleAddCertificate}
               className="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-white"
             >
-              + Add
+              {locale('+ Add', '+ إضافة')}
             </button>
           </div>
         </div>
@@ -920,18 +975,22 @@ export default function ExpertProfilePage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-1.5">
               <Lock size={13} className="text-accent" />
-              Social Media Links (Optional • Admin Verification Only)
+              {locale('Social Media Links (Optional • Admin Verification Only)', 'روابط التواصل الاجتماعي (اختياري • للتحقق الإداري فقط)')}
             </span>
             <span className="rounded-full bg-secondary border border-accent/40 px-2.5 py-0.5 text-[10px] font-bold text-primary">
-              Optional • Admin Only
+              {locale('Optional • Admin Only', 'اختياري • للإدارة فقط')}
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Adding your social media or portfolio links is optional and helps our admin team verify your profile faster. They are never shown publicly.
+            {locale(
+              'Adding your social media or portfolio links is optional and helps our admin team verify your profile faster. They are never shown publicly.',
+              'إضافة روابط حساباتك أو معرض أعمالك أمر اختياري ويساعد فريقنا على توثيق ملفك بشكل أسرع، ولا تظهر هذه الروابط للجمهور أبداً.'
+            )}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-bold text-primary">
-              LinkedIn Profile URL <span className="font-normal text-muted-foreground">(Optional)</span>
+              {locale('LinkedIn Profile URL', 'رابط لينكدإن')}{' '}
+              <span className="font-normal text-muted-foreground">{locale('(Optional)', '(اختياري)')}</span>
               <input
                 type="url"
                 value={linkedin}
@@ -941,7 +1000,8 @@ export default function ExpertProfilePage() {
               />
             </label>
             <label className="block text-xs font-bold text-primary">
-              Website / Portfolio URL <span className="font-normal text-muted-foreground">(Optional)</span>
+              {locale('Website / Portfolio URL', 'الموقع الإلكتروني / معرض الأعمال')}{' '}
+              <span className="font-normal text-muted-foreground">{locale('(Optional)', '(اختياري)')}</span>
               <input
                 type="url"
                 value={website}
@@ -951,7 +1011,8 @@ export default function ExpertProfilePage() {
               />
             </label>
             <label className="block text-xs font-bold text-primary">
-              Instagram URL <span className="font-normal text-muted-foreground">(Optional)</span>
+              {locale('Instagram URL', 'رابط إنستغرام')}{' '}
+              <span className="font-normal text-muted-foreground">{locale('(Optional)', '(اختياري)')}</span>
               <input
                 type="url"
                 value={instagram}
@@ -961,7 +1022,8 @@ export default function ExpertProfilePage() {
               />
             </label>
             <label className="block text-xs font-bold text-primary">
-              Facebook / Other URL <span className="font-normal text-muted-foreground">(Optional)</span>
+              {locale('Facebook / Other URL', 'رابط فيسبوك / رابط آخر')}{' '}
+              <span className="font-normal text-muted-foreground">{locale('(Optional)', '(اختياري)')}</span>
               <input
                 type="url"
                 value={facebook}
@@ -975,48 +1037,51 @@ export default function ExpertProfilePage() {
 
         {/* Short Bio */}
         <label className="block text-xs font-bold text-primary">
-          Short Bio (Card snippet)
+          {locale('Short Bio (Card snippet)', 'نبذة مختصرة (تظهر في بطاقة الخبير)')}
           <input
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="1 sentence summary shown on directory cards"
+            placeholder={locale('1 sentence summary shown on directory cards', 'جملة مختصرة تلخص خبرتك وتظهر في البطاقات')}
             className="mt-1.5 w-full rounded-xl border border-border px-3.5 py-2.5 text-xs outline-none focus:border-accent"
           />
         </label>
 
         {/* In-depth About */}
         <label className="block text-xs font-bold text-primary">
-          Detailed About Section
+          {locale('Detailed About Section', 'نبذة تفصيلية عنك')}
           <textarea
             rows={4}
             value={about}
             onChange={(e) => setAbout(e.target.value)}
-            placeholder="Share your background, achievements, and session approach..."
+            placeholder={locale('Share your background, achievements, and session approach...', 'شارك خبراتك وإنجازاتك وأسلوبك في الجلسات...')}
             className="mt-1.5 w-full rounded-xl border border-border px-3.5 py-2.5 text-xs outline-none focus:border-accent"
           />
         </label>
 
         {/* Tags */}
         <label className="block text-xs font-bold text-primary">
-          Specialty Tags (Comma separated)
+          {locale('Specialty Tags (Comma separated)', 'وسوم التخصص (مفصولة بفاصلة)')}
           <input
             value={tagsStr}
             onChange={(e) => setTagsStr(e.target.value)}
-            placeholder="e.g. Marketing, Growth, Brand, Content"
+            placeholder={locale('e.g. Marketing, Growth, Brand, Content', 'مثال: تسويق، نمو، علامات تجارية، محتوى')}
             className="mt-1.5 w-full rounded-xl border border-border px-3.5 py-2.5 text-xs outline-none focus:border-accent"
           />
         </label>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border pt-4">
           <p className="text-[11px] text-muted-foreground">
-            Note: Changes to critical fields (Name, Headline, Bio/Description, Certificates, Categories) are reviewed by an admin before going live.
+            {locale(
+              'Note: Changes to critical fields (Name, Headline, Bio/Description, Certificates, Categories) are reviewed by an admin before going live.',
+              'ملاحظة: التعديلات على الحقول الأساسية (الاسم، المسمى المهني، النبذة، الشهادات، التصنيفات) تخضع لمراجعة الإدارة قبل النشر.'
+            )}
           </p>
           <button
             type="submit"
             disabled={saving}
             className="rounded-full bg-accent px-6 py-2.5 text-xs font-bold text-primary shadow-sm hover:bg-accent-hover transition disabled:opacity-50 shrink-0"
           >
-            {saving ? 'Saving changes...' : 'Save Info Changes'}
+            {saving ? locale('Saving changes...', 'جاري الحفظ...') : locale('Save Info Changes', 'حفظ التغييرات')}
           </button>
         </div>
       </form>
@@ -1035,12 +1100,20 @@ export default function ExpertProfilePage() {
               <CheckCircle2 size={28} />
             </div>
             <h3 className="text-lg font-bold text-primary">
-              {savedPendingReview ? 'Submitted for Admin Review!' : 'Saved Successfully!'}
+              {savedPendingReview
+                ? locale('Submitted for Admin Review!', 'تم الإرسال لمراجعة الإدارة!')
+                : locale('Saved Successfully!', 'تم الحفظ بنجاح!')}
             </h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
               {savedPendingReview
-                ? 'Your info has been saved. Private contact and payout updates were applied immediately, while changes to critical profile fields (name, certificates, description, etc.) have been requested and sent to our admin team for review.'
-                : 'Your info changes have been saved and updated successfully.'}
+                ? locale(
+                    'Your info has been saved. Private contact and payout updates were applied immediately, while changes to critical profile fields (name, certificates, description, etc.) have been requested and sent to our admin team for review.',
+                    'تم حفظ بياناتك. تم تطبيق تحديثات التواصل وطرق استلام الأرباح فوراً، بينما تم إرسال التعديلات الأساسية (الاسم، الشهادات، الوصف، إلخ) لمراجعة الإدارة.'
+                  )
+                : locale(
+                    'Your info changes have been saved and updated successfully.',
+                    'تم حفظ وتحديث بياناتك بنجاح.'
+                  )}
             </p>
             <div className="pt-2">
               <button
@@ -1048,7 +1121,7 @@ export default function ExpertProfilePage() {
                 onClick={() => setSaveModalOpen(false)}
                 className="w-full rounded-full bg-primary px-6 py-2.5 text-xs font-bold text-white hover:opacity-95 transition"
               >
-                Done
+                {locale('Done', 'تم')}
               </button>
             </div>
           </div>

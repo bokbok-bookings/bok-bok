@@ -171,8 +171,10 @@ export async function GET(request: Request) {
       })
       const canReview = reviewEligibility.isOpen
 
-      // Complaint eligibility: can file if hasn't filed yet or not cancelled
-      const canComplain = Boolean(!existingComplaint)
+      // Complaint eligibility: hidden if already filed, session is completed, or client confirmed no problems
+      const clientConfirmedNoProblem = booking.clientAttendanceReport?.response === 'attended'
+      const isCompletedSession = booking.attendanceStatus === 'completed'
+      const canComplain = Boolean(!existingComplaint && !clientConfirmedNoProblem && !isCompletedSession)
 
       // Calculate stats
       if (isConfirmed && !isPast) {

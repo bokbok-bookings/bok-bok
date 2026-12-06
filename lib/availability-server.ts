@@ -437,10 +437,14 @@ export async function getEffectiveDaySchedule(
   expertIdOrSlug: string,
   dateStr: string,
   settings?: AvailabilitySettings,
+  preloadedOverrides?: DateOverrideItem[],
 ): Promise<EffectiveDayInfo> {
   const expertObjectId = await getCanonicalExpertObjectId(expertIdOrSlug)
-  const config = settings || (await getExpertAvailabilitySettings(expertObjectId.toString()))
-  const overrides = await getExpertDateOverrides(expertObjectId.toString())
+  const expertIdStr = expertObjectId.toString()
+  const [config, overrides] = await Promise.all([
+    settings ? Promise.resolve(settings) : getExpertAvailabilitySettings(expertIdStr),
+    preloadedOverrides ? Promise.resolve(preloadedOverrides) : getExpertDateOverrides(expertIdStr),
+  ])
   const override = overrides.find((o) => o.date === dateStr)
 
   // 1. Date override takes priority
@@ -566,11 +570,22 @@ export async function getExpertSlotsForDate(
   consultationDurationMinutes: number = 30,
   breakAfterMinutes: number = 0,
   minNoticeHours: number = 0,
+  preloaded?: {
+    settings?: AvailabilitySettings
+    overrides?: DateOverrideItem[]
+  },
 ): Promise<TimeSlot[]> {
   const expertObjectId = await getCanonicalExpertObjectId(expertIdOrSlug)
   const expertIdStr = expertObjectId.toString()
-  const settings = await getExpertAvailabilitySettings(expertIdStr)
-  const dayInfo = await getEffectiveDaySchedule(expertIdStr, dateStr, settings)
+
+  // Fetch settings, overrides, and day's bookings in a single parallel batch
+  const [settings, overrides, bookings] = await Promise.all([
+    preloaded?.settings ? Promise.resolve(preloaded.settings) : getExpertAvailabilitySettings(expertIdStr),
+    preloaded?.overrides ? Promise.resolve(preloaded.overrides) : getExpertDateOverrides(expertIdStr),
+    loadExpertBookings(expertObjectId, dateStr),
+  ])
+
+  const dayInfo = await getEffectiveDaySchedule(expertIdStr, dateStr, settings, overrides)
 
   if (!dayInfo.isOpen) {
     return []
@@ -599,7 +614,6 @@ export async function getExpertSlotsForDate(
   }
 
   // Add existing active bookings from MongoDB (including awaiting_verification)
-  const bookings = await loadExpertBookings(expertObjectId, dateStr)
   for (const b of bookings) {
     const bStart = timeToMinutes(b.time)
     // Legacy bookings or bookings with buffer
@@ -614,6 +628,10 @@ export async function getExpertSlotsForDate(
     ? new Date(now.getTime() + minNotice * 60 * 60 * 1000)
     : now
 
+  // Fast-path: if the entire date is >= 2 days past the cutoff, skip per-slot timezone formatting
+  const cutoffSafeISO = toISODate(new Date(minBookingCutoff.getTime() + 48 * 60 * 60 * 1000))
+  const isDefinitelyFutureDate = dateStr >= cutoffSafeISO
+
   const slots: TimeSlot[] = []
 
   for (let t = startMins; t + duration <= endMins; t += interval) {
@@ -621,11 +639,13 @@ export async function getExpertSlotsForDate(
     const slotEndWithBuffer = t + duration + reqBuffer
     const timeLabel = minutesToTime(slotStart)
 
-    // Past / minimum notice cutoff check in Africa/Cairo
-    const slotDateTime = computeSessionBounds(dateStr, timeLabel, duration, 'Africa/Cairo').sessionStartAt
-    if (slotDateTime.getTime() <= now.getTime() || (minNotice > 0 && slotDateTime.getTime() < minBookingCutoff.getTime())) {
-      slots.push({ time: timeLabel, available: false })
-      continue
+    if (!isDefinitelyFutureDate) {
+      // Past / minimum notice cutoff check in Africa/Cairo
+      const slotDateTime = computeSessionBounds(dateStr, timeLabel, duration, 'Africa/Cairo').sessionStartAt
+      if (slotDateTime.getTime() <= now.getTime() || (minNotice > 0 && slotDateTime.getTime() < minBookingCutoff.getTime())) {
+        slots.push({ time: timeLabel, available: false })
+        continue
+      }
     }
 
     // Check collision with busy intervals (appointments or breaks)
@@ -645,21 +665,19 @@ export async function getExpertSlotsForDate(
 }
 
 /**
- * Returns upcoming selectable days for this specific expert
+ * Internal helper computing upcoming days from already-loaded settings & overrides.
+ * Skips expensive timezone formatting for dates strictly beyond cutoff + 48h.
  */
-export async function getExpertUpcomingDays(
-  expertIdOrSlug: string,
-  count = 90,
-  consultationDurationMinutes = 30,
-  minNoticeHours = 0,
-): Promise<DayAvailability[]> {
-  const expertObjectId = await getCanonicalExpertObjectId(expertIdOrSlug)
-  const expertIdStr = expertObjectId.toString()
+function computeUpcomingDaysFromData(
+  settings: AvailabilitySettings,
+  overrides: DateOverrideItem[],
+  count: number,
+  consultationDurationMinutes: number,
+  minNoticeHours: number,
+): DayAvailability[] {
   const days: DayAvailability[] = []
   const start = new Date()
   start.setHours(0, 0, 0, 0)
-  const settings = await getExpertAvailabilitySettings(expertIdStr)
-  const overrides = await getExpertDateOverrides(expertIdStr)
 
   const now = new Date()
   const reqDuration = Math.max(1, Number(consultationDurationMinutes) || 30)
@@ -667,20 +685,17 @@ export async function getExpertUpcomingDays(
   const minBookingCutoff = minNotice > 0
     ? new Date(now.getTime() + minNotice * 60 * 60 * 1000)
     : now
-
-  const candidateDates: string[] = []
-  for (let offset = 0; candidateDates.length < count; offset++) {
-    const d = new Date(start)
-    d.setDate(start.getDate() + offset)
-    candidateDates.push(toISODate(d))
-  }
+  const cutoffSafeISO = toISODate(new Date(minBookingCutoff.getTime() + 48 * 60 * 60 * 1000))
 
   const overridesMap: Record<string, DateOverrideItem> = {}
   for (const ov of overrides) {
     overridesMap[ov.date] = ov
   }
 
-  for (const dateStr of candidateDates) {
+  for (let offset = 0; offset < count; offset++) {
+    const d = new Date(start)
+    d.setDate(start.getDate() + offset)
+    const dateStr = toISODate(d)
     const override = overridesMap[dateStr]
 
     if (override) {
@@ -692,7 +707,6 @@ export async function getExpertUpcomingDays(
         })
         continue
       }
-      const [y, m, d] = dateStr.split('-').map(Number)
       const startMins = timeToMinutes(override.startTime || '09:00')
       const endMins = timeToMinutes(override.endTime || '17:00')
       const latestStartMins = endMins - reqDuration
@@ -704,26 +718,27 @@ export async function getExpertUpcomingDays(
         })
         continue
       }
-      const latestSlotStartDateTime = computeSessionBounds(
-        dateStr,
-        minutesToTime(latestStartMins),
-        reqDuration,
-        'Africa/Cairo'
-      ).sessionStartAt
-      if (latestSlotStartDateTime.getTime() <= now.getTime() || (minNotice > 0 && latestSlotStartDateTime.getTime() < minBookingCutoff.getTime())) {
-        days.push({
-          date: dateStr,
-          hasSlots: false,
-          reason: minNotice > 0 ? 'Requires advance notice' : 'Passed',
-        })
-        continue
+      if (dateStr < cutoffSafeISO) {
+        const latestSlotStartDateTime = computeSessionBounds(
+          dateStr,
+          minutesToTime(latestStartMins),
+          reqDuration,
+          'Africa/Cairo',
+        ).sessionStartAt
+        if (latestSlotStartDateTime.getTime() <= now.getTime() || (minNotice > 0 && latestSlotStartDateTime.getTime() < minBookingCutoff.getTime())) {
+          days.push({
+            date: dateStr,
+            hasSlots: false,
+            reason: minNotice > 0 ? 'Requires advance notice' : 'Passed',
+          })
+          continue
+        }
       }
       days.push({ date: dateStr, hasSlots: true })
       continue
     }
 
-    const dateObj = new Date(`${dateStr}T00:00:00`)
-    const dayOfWeek = dateObj.getDay()
+    const dayOfWeek = d.getDay()
     const dayTemplate = settings.weeklySchedule[dayOfWeek] || DEFAULT_WEEKLY_SCHEDULE[dayOfWeek]
 
     if (!dayTemplate || !dayTemplate.enabled) {
@@ -733,7 +748,6 @@ export async function getExpertUpcomingDays(
         reason: dayOfWeek === 5 ? 'Friday Weekend' : 'Day Off',
       })
     } else {
-      const [y, m, d] = dateStr.split('-').map(Number)
       const startMins = timeToMinutes(dayTemplate.startTime || '09:00')
       const endMins = timeToMinutes(dayTemplate.endTime || '17:00')
       const latestStartMins = endMins - reqDuration
@@ -745,23 +759,89 @@ export async function getExpertUpcomingDays(
         })
         continue
       }
-      const latestSlotStartDateTime = computeSessionBounds(
-        dateStr,
-        minutesToTime(latestStartMins),
-        reqDuration,
-        'Africa/Cairo'
-      ).sessionStartAt
-      if (latestSlotStartDateTime.getTime() <= now.getTime() || (minNotice > 0 && latestSlotStartDateTime.getTime() < minBookingCutoff.getTime())) {
-        days.push({
-          date: dateStr,
-          hasSlots: false,
-          reason: minNotice > 0 ? 'Requires advance notice' : 'Passed',
-        })
-      } else {
-        days.push({ date: dateStr, hasSlots: true })
+      if (dateStr < cutoffSafeISO) {
+        const latestSlotStartDateTime = computeSessionBounds(
+          dateStr,
+          minutesToTime(latestStartMins),
+          reqDuration,
+          'Africa/Cairo',
+        ).sessionStartAt
+        if (latestSlotStartDateTime.getTime() <= now.getTime() || (minNotice > 0 && latestSlotStartDateTime.getTime() < minBookingCutoff.getTime())) {
+          days.push({
+            date: dateStr,
+            hasSlots: false,
+            reason: minNotice > 0 ? 'Requires advance notice' : 'Passed',
+          })
+          continue
+        }
       }
+      days.push({ date: dateStr, hasSlots: true })
     }
   }
 
   return days
+}
+
+/**
+ * Returns upcoming selectable days for this specific expert
+ */
+export async function getExpertUpcomingDays(
+  expertIdOrSlug: string,
+  count = 90,
+  consultationDurationMinutes = 30,
+  minNoticeHours = 0,
+): Promise<DayAvailability[]> {
+  const expertObjectId = await getCanonicalExpertObjectId(expertIdOrSlug)
+  const expertIdStr = expertObjectId.toString()
+  const [settings, overrides] = await Promise.all([
+    getExpertAvailabilitySettings(expertIdStr),
+    getExpertDateOverrides(expertIdStr),
+  ])
+  return computeUpcomingDaysFromData(settings, overrides, count, consultationDurationMinutes, minNoticeHours)
+}
+
+/**
+ * Single-request combined helper: fetches upcoming days AND the time slots for
+ * the first available day without re-querying settings or overrides.
+ */
+export async function getExpertUpcomingDaysWithFirstSlots(
+  expertIdOrSlug: string,
+  count = 90,
+  consultationDurationMinutes = 30,
+  breakAfterMinutes = 0,
+  minNoticeHours = 0,
+): Promise<{
+  days: DayAvailability[]
+  firstDate: string | null
+  firstSlots: TimeSlot[]
+}> {
+  const expertObjectId = await getCanonicalExpertObjectId(expertIdOrSlug)
+  const expertIdStr = expertObjectId.toString()
+  const [settings, overrides] = await Promise.all([
+    getExpertAvailabilitySettings(expertIdStr),
+    getExpertDateOverrides(expertIdStr),
+  ])
+
+  const days = computeUpcomingDaysFromData(
+    settings,
+    overrides,
+    count,
+    consultationDurationMinutes,
+    minNoticeHours,
+  )
+  const firstOpen = days.find((d) => d.hasSlots)
+  if (!firstOpen) {
+    return { days, firstDate: null, firstSlots: [] }
+  }
+
+  const firstSlots = await getExpertSlotsForDate(
+    expertIdStr,
+    firstOpen.date,
+    consultationDurationMinutes,
+    breakAfterMinutes,
+    minNoticeHours,
+    { settings, overrides },
+  )
+
+  return { days, firstDate: firstOpen.date, firstSlots }
 }

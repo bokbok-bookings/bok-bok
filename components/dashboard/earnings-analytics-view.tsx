@@ -3,7 +3,11 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { Share2, Check, RefreshCw, TrendingUp, Users, Briefcase, DollarSign } from 'lucide-react'
-import { buildExpertReferralUrl } from '@/lib/services/commission'
+import {
+  buildExpertReferralUrl,
+  DEFAULT_EXPERT_REFERRAL_PERCENT,
+  DEFAULT_PLATFORM_PERCENT,
+} from '@/lib/services/commission'
 import { useLanguage } from '@/lib/i18n/language-context'
 
 type RangeKey = '7d' | '30d' | '90d' | 'all'
@@ -212,8 +216,8 @@ export function EarningsAnalyticsView({
             </p>
             <p className="text-[11px] text-[#637084] leading-relaxed max-w-2xl">
               {isAr
-                ? 'أي عميل يزور ملفك أو خدماتك عبر رابط الإحالة الخاص بك ويحجز خلال 30 يوماً يُحتسب تلقائياً كإحالة مباشرة منك (10% عمولة افتراضياً مقابل 20% لاكتشاف المنصة).'
-                : 'Clients who open your profile or service using your ?ref= link are attributed to you for 30 days—even if they come back later—unlocking your direct referral commission rate (10% by default vs. 20% platform discovery).'}
+                ? `أي عميل يزور ملفك أو خدماتك عبر رابط الإحالة الخاص بك ويحجز خلال 30 يوماً يُحتسب تلقائياً كإحالة مباشرة منك (${DEFAULT_EXPERT_REFERRAL_PERCENT}% عمولة افتراضياً مقابل ${DEFAULT_PLATFORM_PERCENT}% لاكتشاف المنصة).`
+                : `Clients who open your profile or service using your ?ref= link are attributed to you for 30 days—even if they come back later—unlocking your direct referral commission rate (${DEFAULT_EXPERT_REFERRAL_PERCENT}% by default vs. ${DEFAULT_PLATFORM_PERCENT}% platform discovery).`}
             </p>
           </div>
           <button
@@ -547,20 +551,20 @@ export function EarningsAnalyticsView({
           )}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+      <div className="overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="border-b border-[#E2E8F0] text-[11px] uppercase tracking-wider text-[#637084]">
-                <th className="py-2.5 pr-4">{isAr ? 'الخدمة' : 'Service'}</th>
-                {mode === 'admin' && <th className="py-2.5 px-3">Expert</th>}
-                <th className="py-2.5 px-3">{isAr ? 'العمولة (رابط / منصة)' : 'Rates (Ref / Mkt)'}</th>
-                <th className="py-2.5 px-3">{isAr ? 'الحجوزات (رابط / منصة)' : 'Bookings (Ref / Mkt)'}</th>
-                <th className="py-2.5 px-3">{isAr ? 'إجمالي المبيعات' : 'Gross Sales'}</th>
-                <th className="py-2.5 px-3">
-                  {mode === 'admin' ? 'Bok Bok Net Profit' : isAr ? 'عمولة المنصة' : 'Platform Fee'}
+                <th className="py-2.5 pe-4 text-start">{isAr ? 'الخدمة' : 'Service'}</th>
+                {mode === 'admin' && <th className="py-2.5 px-3 text-start">{isAr ? 'الخبير' : 'Expert'}</th>}
+                <th className="py-2.5 px-3 text-start">{isAr ? 'العمولة (رابط / منصة)' : 'Rates (Ref / Mkt)'}</th>
+                <th className="py-2.5 px-3 text-start">{isAr ? 'الحجوزات (رابط / منصة)' : 'Bookings (Ref / Mkt)'}</th>
+                <th className="py-2.5 px-3 text-start">{isAr ? 'إجمالي المبيعات' : 'Gross Sales'}</th>
+                <th className="py-2.5 px-3 text-start">
+                  {mode === 'admin' ? (isAr ? 'صافي ربح بوك بوك' : 'Bok Bok Net Profit') : isAr ? 'عمولة المنصة' : 'Platform Fee'}
                 </th>
-                <th className="py-2.5 pl-3 text-right">
-                  {mode === 'admin' ? 'Expert Net Payout' : isAr ? 'صافي ربحك' : 'Your Net Profit'}
+                <th className="py-2.5 ps-3 text-end">
+                  {mode === 'admin' ? (isAr ? 'صافي مستحقات الخبير' : 'Expert Net Payout') : isAr ? 'صافي ربحك' : 'Your Net Profit'}
                 </th>
               </tr>
             </thead>
@@ -574,7 +578,7 @@ export function EarningsAnalyticsView({
               ) : (
                 (data?.byService || []).map((s: any) => (
                   <tr key={s.serviceId} className="hover:bg-[#F8FAFC]">
-                    <td className="py-3 pr-4 font-bold text-[#14243b]">
+                    <td className="py-3 pe-4 font-bold text-[#14243b]">
                       {isAr ? s.titleAr || s.titleEn : s.titleEn}
                     </td>
                     {mode === 'admin' && (
@@ -588,7 +592,7 @@ export function EarningsAnalyticsView({
                     <td className="py-3 px-3 text-[#637084]">
                       <strong className="text-[#14243b]">{s.paidBookingsCount}</strong>{' '}
                       <span className="text-[11px]">
-                        ({s.referralBookingsCount} ref · {s.marketplaceBookingsCount} mkt)
+                        ({s.referralBookingsCount} {isAr ? 'إحالة' : 'ref'} · {s.marketplaceBookingsCount} {isAr ? 'منصة' : 'mkt'})
                       </span>
                     </td>
                     <td className="py-3 px-3 font-semibold text-[#14243b]">
@@ -602,7 +606,7 @@ export function EarningsAnalyticsView({
                       {formatEGP(s.bokBokNetProfitEGP, isAr)}
                     </td>
                     <td
-                      className={`py-3 pl-3 text-right font-bold ${
+                      className={`py-3 ps-3 text-end font-bold ${
                         mode === 'expert' ? 'text-emerald-700' : 'text-[#14243b]'
                       }`}
                     >

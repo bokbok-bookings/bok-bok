@@ -4,10 +4,13 @@ import React, { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { Video, Plus } from 'lucide-react'
 import {
+  DEFAULT_EXPERT_REFERRAL_PERCENT,
+  DEFAULT_PLATFORM_PERCENT,
   EXTERNAL_BOOKING_SOURCE_OPTIONS,
   getExternalSourceLabel,
   type ExternalBookingSource,
 } from '@/lib/services/commission'
+import { useLanguage } from '@/lib/i18n/language-context'
 
 export interface BookingDocItem {
   _id: string
@@ -109,6 +112,22 @@ function isSafeReceiptImageUrl(value?: string): boolean {
 }
 
 export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerProps) {
+  const { isAr, locale } = useLanguage()
+  const currencyLabel = (cur?: string) => {
+    const c = cur || 'EGP'
+    return isAr && c === 'EGP' ? 'ج.م' : c
+  }
+  const statusLabel = (status: string) => {
+    if (status === 'awaiting_payment') return locale('Awaiting Payment', 'بانتظار الدفع')
+    if (status === 'awaiting_verification') return locale('Awaiting Verification', 'بانتظار التحقق')
+    if (status === 'confirmed') return locale('Confirmed', 'مؤكد')
+    if (status === 'completed') return locale('Completed', 'مكتمل')
+    if (status === 'rejected') return locale('Declined', 'مرفوض')
+    if (status === 'cancelled') return locale('Cancelled', 'ملغي')
+    if (status === 'waitlisted') return locale('Waitlisted', 'قائمة الانتظار')
+    if (status === 'pending') return locale('Pending', 'قيد الانتظار')
+    return status
+  }
   const [bookings, setBookings] = useState<BookingDocItem[]>([])
   const [calendarStatus, setCalendarStatus] = useState<CalendarConnectionStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -739,11 +758,13 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             className={`text-2xl font-bold tracking-tight ${isAdmin ? 'text-white' : 'text-[#14243b]'
               }`}
           >
-            Bookings &amp; Meetings
+            {locale('Bookings & Meetings', 'الحجوزات والاجتماعات')}
           </h2>
           <p className={`text-xs mt-1 ${isAdmin ? 'text-slate-300' : 'text-[#637084]'}`}>
-            Manage appointments, Google Meet rooms, InstaPay receipt verification, and session
-            attendance.
+            {locale(
+              'Manage appointments, Google Meet rooms, InstaPay receipt verification, and session attendance.',
+              'إدارة المواعيد وغرف جوجل ميت والتحقق من إيصالات إنستاباي وحضور الجلسات.'
+            )}
           </p>
         </div>
 
@@ -771,71 +792,71 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
               className="inline-flex items-center gap-1.5 rounded-full bg-accent hover:bg-accent-hover px-4 py-2 text-xs font-bold text-[#14243b] shadow-xs transition cursor-pointer"
             >
               <Plus size={14} />
-              <span>Log External Session</span>
+              <span>{locale('Log External Session', 'تسجيل جلسة خارجية')}</span>
             </button>
           )}
 
           {/* Status Filter Buttons */}
-          <div className="flex gap-1.5 rounded-2xl bg-[#F8FAFC] p-1 border border-[#E2E8F0]">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('awaiting_verification')}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'awaiting_verification'
-              ? 'bg-[#14243b] text-white'
-              : 'text-[#637084] hover:text-[#14243b]'
-              }`}
-          >
-            {isAdmin ? 'Awaiting Verification' : 'Pending Bookings'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('confirmed')}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'confirmed'
-              ? 'bg-[#14243b] text-white'
-              : 'text-[#637084] hover:text-[#14243b]'
-              }`}
-          >
-            Confirmed
-          </button>
-          {isAdmin && (
+          <div className="flex flex-wrap gap-1.5 rounded-2xl bg-[#F8FAFC] p-1 border border-[#E2E8F0]">
             <button
               type="button"
-              onClick={() => setStatusFilter('refund_requests')}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'refund_requests'
-                ? 'bg-rose-700 text-white'
-                : 'text-rose-700 hover:bg-rose-50'
+              onClick={() => setStatusFilter('awaiting_verification')}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'awaiting_verification'
+                ? 'bg-[#14243b] text-white'
+                : 'text-[#637084] hover:text-[#14243b]'
                 }`}
             >
-              Refund Requests
+              {isAdmin ? locale('Awaiting Verification', 'بانتظار التحقق') : locale('Pending Bookings', 'الحجوزات المعلقة')}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setStatusFilter('events')}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'events'
-              ? 'bg-[#14243b] text-white'
-              : 'text-[#637084] hover:text-[#14243b]'
-              }`}
-          >
-            Event Roster
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'all'
-              ? 'bg-[#14243b] text-white'
-              : 'text-[#637084] hover:text-[#14243b]'
-              }`}
-          >
-            All Bookings
-          </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('confirmed')}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'confirmed'
+                ? 'bg-[#14243b] text-white'
+                : 'text-[#637084] hover:text-[#14243b]'
+                }`}
+            >
+              {locale('Confirmed', 'المؤكدة')}
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('refund_requests')}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'refund_requests'
+                  ? 'bg-rose-700 text-white'
+                  : 'text-rose-700 hover:bg-rose-50'
+                  }`}
+              >
+                {locale('Refund Requests', 'طلبات الاسترداد')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setStatusFilter('events')}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'events'
+                ? 'bg-[#14243b] text-white'
+                : 'text-[#637084] hover:text-[#14243b]'
+                }`}
+            >
+              {locale('Event Roster', 'قائمة الفعاليات')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${statusFilter === 'all'
+                ? 'bg-[#14243b] text-white'
+                : 'text-[#637084] hover:text-[#14243b]'
+                }`}
+            >
+              {locale('All Bookings', 'جميع الحجوزات')}
+            </button>
           </div>
         </div>
       </div>
 
       {loading ? (
         <div className="p-12 text-center text-xs font-semibold text-[#8b94a1]">
-          Loading bookings...
+          {locale('Loading bookings...', 'جاري تحميل الحجوزات...')}
         </div>
       ) : statusFilter === 'events' ? (() => {
         const eventBookings = bookings.filter(
@@ -852,7 +873,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             existingGroup.items.push(b)
           } else {
             grouped.set(key, {
-              title: b.serviceTitle?.en || b.serviceTitle?.ar || 'Workshop / Webinar',
+              title: (isAr ? b.serviceTitle?.ar || b.serviceTitle?.en : b.serviceTitle?.en || b.serviceTitle?.ar) || locale('Workshop / Webinar', 'ورشة عمل / ندوة'),
               date: b.date,
               time: b.time,
               isFree: Number(b.amount || 0) <= 0,
@@ -865,9 +886,14 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
         if (groups.length === 0) {
           return (
             <div className="rounded-3xl border border-dashed border-[#E2E8F0] bg-white p-12 text-center">
-              <p className="text-base font-bold text-[#14243b]">No workshop or webinar registrations yet</p>
+              <p className="text-base font-bold text-[#14243b]">
+                {locale('No workshop or webinar registrations yet', 'لا توجد تسجيلات في ورش العمل أو الندوات بعد')}
+              </p>
               <p className="mt-1 text-xs text-[#637084]">
-                Registrations, approval requests, and waitlists for your events will appear grouped here.
+                {locale(
+                  'Registrations, approval requests, and waitlists for your events will appear grouped here.',
+                  'ستظهر هنا تسجيلات الفعاليات وطلبات الموافقة وقوائم الانتظار مجمعة حسب الفعالية.'
+                )}
               </p>
             </div>
           )
@@ -891,14 +917,14 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                           className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${group.isFree ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                             }`}
                         >
-                          {group.isFree ? 'Free Event' : 'Paid Event'}
+                          {group.isFree ? locale('Free Event', 'فعالية مجانية') : locale('Paid Event', 'فعالية مدفوعة')}
                         </span>
                       </div>
                       <p className="text-xs text-[#637084] mt-0.5">
                         {group.date} · {group.time} ·{' '}
-                        <strong className="text-emerald-700">{confirmedCount} Confirmed</strong> ·{' '}
-                        <strong className="text-amber-700">{pendingCount} Pending</strong> ·{' '}
-                        <strong className="text-indigo-700">{waitlistCount} Waitlisted</strong>
+                        <strong className="text-emerald-700">{confirmedCount} {locale('Confirmed', 'مؤكد')}</strong> ·{' '}
+                        <strong className="text-amber-700">{pendingCount} {locale('Pending', 'معلق')}</strong> ·{' '}
+                        <strong className="text-indigo-700">{waitlistCount} {locale('Waitlisted', 'قائمة انتظار')}</strong>
                       </p>
                     </div>
                     <button
@@ -906,19 +932,19 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                       onClick={() => handleExportEventCsv(group.title, group.items)}
                       className="rounded-full border border-[#d6d0c7] bg-[#F8FAFC] px-4 py-1.5 text-xs font-bold text-[#14243b] hover:bg-[#14243b] hover:text-white transition"
                     >
-                      Export CSV ({group.items.length})
+                      {locale('Export CSV', 'تصدير CSV')} ({group.items.length})
                     </button>
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full text-start text-xs">
                       <thead>
                         <tr className="border-b border-[#E2E8F0] text-[11px] uppercase text-[#8b94a1]">
-                          <th className="py-2 pr-3">Ref</th>
-                          <th className="py-2 pr-3">Attendee</th>
-                          <th className="py-2 pr-3">Contact</th>
-                          <th className="py-2 pr-3">Status</th>
-                          <th className="py-2 text-right">Actions</th>
+                          <th className="py-2 pe-3 text-start">{locale('Ref', 'المرجع')}</th>
+                          <th className="py-2 pe-3 text-start">{locale('Attendee', 'الحاضر')}</th>
+                          <th className="py-2 pe-3 text-start">{locale('Contact', 'التواصل')}</th>
+                          <th className="py-2 pe-3 text-start">{locale('Status', 'الحالة')}</th>
+                          <th className="py-2 text-end">{locale('Actions', 'الإجراءات')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#f2efe9]">
@@ -927,29 +953,29 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                           const isWaitlisted = att.status === 'waitlisted'
                           return (
                             <tr key={att._id} className="hover:bg-[#F8FAFC]/70">
-                              <td className="py-2.5 pr-3 font-mono font-bold text-[#14243b]">{att.reference || '—'}</td>
-                              <td className="py-2.5 pr-3 font-bold text-[#14243b]">{att.clientName}</td>
-                              <td className="py-2.5 pr-3 text-[#637084]">
+                              <td className="py-2.5 pe-3 font-mono font-bold text-[#14243b]">{att.reference || '—'}</td>
+                              <td className="py-2.5 pe-3 font-bold text-[#14243b]">{att.clientName}</td>
+                              <td className="py-2.5 pe-3 text-[#637084]">
                                 <div>{att.clientEmail}</div>
                                 {att.clientPhone && <div className="text-[11px]">{att.clientPhone}</div>}
                               </td>
-                              <td className="py-2.5 pr-3">
+                              <td className="py-2.5 pe-3">
                                 <span
                                   className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${att.status === 'confirmed'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : isWaitlisted
-                                        ? 'bg-indigo-100 text-indigo-800'
-                                        : isPending
-                                          ? 'bg-amber-100 text-amber-800'
-                                          : 'bg-slate-100 text-slate-600'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : isWaitlisted
+                                      ? 'bg-indigo-100 text-indigo-800'
+                                      : isPending
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-slate-100 text-slate-600'
                                     }`}
                                 >
                                   {att.status === 'waitlisted' && att.registrationType === 'interest'
-                                    ? 'notify list'
-                                    : att.status}
+                                    ? locale('notify list', 'قائمة الإشعار')
+                                    : statusLabel(att.status)}
                                 </span>
                               </td>
-                              <td className="py-2.5 text-right">
+                              <td className="py-2.5 text-end">
                                 <div className="inline-flex items-center gap-1.5">
                                   {canManageGroup && isPending && (
                                     <>
@@ -959,7 +985,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                         onClick={() => handleQuickApproveFreeEvent(att)}
                                         className="rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                                       >
-                                        Approve
+                                        {locale('Approve', 'قبول')}
                                       </button>
                                       {isAdmin && (
                                         <button
@@ -971,7 +997,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                           }}
                                           className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                                         >
-                                          Reject
+                                          {locale('Reject', 'رفض')}
                                         </button>
                                       )}
                                     </>
@@ -983,12 +1009,14 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                       onClick={() => handlePromoteWaitlist(att)}
                                       className="rounded-full bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
                                     >
-                                      Promote Seat
+                                      {locale('Promote Seat', 'ترقية لمقعد مؤكد')}
                                     </button>
                                   )}
                                   {!canManageGroup && isPending && (
                                     <span className="text-[11px] text-[#8b94a1] italic">
-                                      {att.status === 'awaiting_payment' ? 'Awaiting payment' : 'Admin verification'}
+                                      {att.status === 'awaiting_payment'
+                                        ? locale('Awaiting payment', 'بانتظار الدفع')
+                                        : locale('Admin verification', 'مراجعة الإدارة')}
                                     </span>
                                   )}
                                 </div>
@@ -1006,27 +1034,35 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
         )
       })() : bookings.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-[#E2E8F0] bg-white p-12 text-center">
-          <p className="text-base font-bold text-[#14243b]">No bookings found</p>
+          <p className="text-base font-bold text-[#14243b]">
+            {locale('No bookings found', 'لا توجد حجوزات')}
+          </p>
           <p className="mt-1 text-xs text-[#637084]">
             {statusFilter === 'awaiting_verification'
-              ? 'No pending bookings or receipts waiting for verification right now.'
-              : 'No appointments match the selected filter.'}
+              ? locale(
+                  'No pending bookings or receipts waiting for verification right now.',
+                  'لا توجد حجوزات معلقة أو إيصالات بانتظار التحقق حالياً.'
+                )
+              : locale(
+                  'No appointments match the selected filter.',
+                  'لا توجد مواعيد تطابق الفلتر المحدد.'
+                )}
           </p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-3xl border border-[#E2E8F0] bg-white shadow-sm">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead>
               <tr className="border-b border-[#F1F5F9] bg-[#F8FAFC] text-[#8b94a1]">
-                <th className="py-3.5 px-4 font-semibold">Ref</th>
-                <th className="py-3.5 px-4 font-semibold">Client</th>
-                <th className="py-3.5 px-4 font-semibold">Service</th>
-                <th className="py-3.5 px-4 font-semibold">Session Date</th>
-                <th className="py-3.5 px-4 font-semibold">Price</th>
-                <th className="py-3.5 px-4 font-semibold">Google Meet</th>
-                <th className="py-3.5 px-4 font-semibold">Attendance</th>
-                <th className="py-3.5 px-4 font-semibold">Status</th>
-                <th className="py-3.5 px-4 font-semibold text-right">Actions</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Ref', 'المرجع')}</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Client', 'العميل')}</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Service', 'الخدمة')}</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Session Date', 'موعد الجلسة')}</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Price', 'السعر')}</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Google Meet', 'جوجل ميت')}</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Attendance', 'الحضور')}</th>
+                <th className="py-3.5 px-4 font-semibold text-start">{locale('Status', 'الحالة')}</th>
+                <th className="py-3.5 px-4 font-semibold text-end">{locale('Actions', 'الإجراءات')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
@@ -1069,49 +1105,48 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                           onClick={() => setViewIntakeBooking(b)}
                           className="mt-1 inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 transition shadow-2xs"
                         >
-                          <span>Intake Answers ({b.intakeAnswers.length})</span>
+                          <span>{locale('Intake Answers', 'إجابات العميل')} ({b.intakeAnswers.length})</span>
                         </button>
                       )}
                     </td>
                     <td className="py-3.5 px-4 font-medium text-[#14243b]">
-                      {b.serviceTitle?.en || 'General Session'}
+                      {(isAr ? b.serviceTitle?.ar || b.serviceTitle?.en : b.serviceTitle?.en || b.serviceTitle?.ar) || locale('General Session', 'جلسة عامة')}
                     </td>
                     <td className="py-3.5 px-4 font-medium text-[#637084]">
-                      {b.date} at <strong>{b.time}</strong> ({b.durationMinutes}m)
+                      {b.date} {locale('at', 'الساعة')} <strong>{b.time}</strong> ({b.durationMinutes}{locale('m', ' د')})
                     </td>
                     <td className="py-3.5 px-4 font-bold text-[#14243b]">
-                      <div>{b.amount ? `${b.amount} ${b.currency || 'EGP'}` : '—'}</div>
+                      <div>{b.amount ? `${b.amount} ${currencyLabel(b.currency)}` : '—'}</div>
                       {b.isExternalBooking || b.paymentMethod === 'external' ? (
                         <div className="mt-1 space-y-0.5">
                           <span className="inline-block rounded-md px-1.5 py-0.5 text-[9px] font-bold bg-secondary border border-accent/40 text-[#14243b]">
-                            External · {getExternalSourceLabel(b.externalSource, b.externalSourceLabel, 'en')} (0% Fee)
+                            {locale('External', 'خارجية')} · {getExternalSourceLabel(b.externalSource, b.externalSourceLabel, isAr ? 'ar' : 'en')} ({locale('0% Fee', '0% عمولة')})
                           </span>
                           {b.commission && (
                             <p className="text-[10px] font-semibold text-[#637084]">
                               {isAdmin
                                 ? `Fee: 0 EGP · Expert Net: ${b.commission.expertNetAmountEGP} EGP`
-                                : `Your Net: ${b.commission.expertNetAmount} ${b.commission.currency}`}
+                                : `${locale('Your Net:', 'صافي ربحك:')} ${b.commission.expertNetAmount} ${currencyLabel(b.commission.currency)}`}
                             </p>
                           )}
                         </div>
                       ) : b.amount && b.amount > 0 ? (
                         <div className="mt-1 space-y-0.5">
                           <span
-                            className={`inline-block rounded-md px-1.5 py-0.5 text-[9px] font-bold ${
-                              (b.commission?.acquisitionSource || b.acquisitionSource) === 'expert_referral'
+                            className={`inline-block rounded-md px-1.5 py-0.5 text-[9px] font-bold ${(b.commission?.acquisitionSource || b.acquisitionSource) === 'expert_referral'
                                 ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
                                 : 'bg-[#F1F5F9] border border-[#E2E8F0] text-[#637084]'
-                            }`}
+                              }`}
                           >
                             {(b.commission?.acquisitionSource || b.acquisitionSource) === 'expert_referral'
-                              ? `Direct Link (${b.commission?.appliedPercent ?? 10}%)`
-                              : `Marketplace (${b.commission?.appliedPercent ?? 20}%)`}
+                              ? `${locale('Direct Link', 'رابط مباشر')} (${b.commission?.appliedPercent ?? DEFAULT_EXPERT_REFERRAL_PERCENT}%)`
+                              : `${locale('Marketplace', 'المنصة')} (${b.commission?.appliedPercent ?? DEFAULT_PLATFORM_PERCENT}%)`}
                           </span>
                           {b.commission && (
                             <p className="text-[10px] font-semibold text-[#637084]">
                               {isAdmin
                                 ? `Fee: ${b.commission.platformFeeAmountEGP} EGP · Net: ${b.commission.expertNetAmountEGP} EGP`
-                                : `Your Net: ${b.commission.expertNetAmount} ${b.commission.currency}`}
+                                : `${locale('Your Net:', 'صافي ربحك:')} ${b.commission.expertNetAmount} ${currencyLabel(b.commission.currency)}`}
                             </p>
                           )}
                         </div>
@@ -1129,17 +1164,17 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
-                                title={isAdmin ? b.googleMeetLink : 'Join Google Meet'}
+                                title={isAdmin ? b.googleMeetLink : locale('Join Google Meet', 'انضمام لاجتماع جوجل ميت')}
                               >
                                 <Video size={11} />
-                                <span>Join Meet ↗</span>
+                                <span>{locale('Join Meet ↗', 'انضمام ↗')}</span>
                               </a>
                               <button
                                 type="button"
                                 onClick={() => handleCopyMeet(b._id, b.googleMeetLink!)}
                                 className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[10px] font-bold text-[#14243b] hover:bg-[#E2E8F0]"
                               >
-                                {copiedId === b._id ? 'Copied ✓' : 'Copy'}
+                                {copiedId === b._id ? locale('Copied ✓', 'تم النسخ ✓') : locale('Copy', 'نسخ')}
                               </button>
                               {isAdmin && (
                                 <button
@@ -1150,7 +1185,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                   }}
                                   className="text-[10px] text-[#8b94a1] hover:text-[#14243b] underline font-bold"
                                 >
-                                  Edit
+                                  {locale('Edit', 'تعديل')}
                                 </button>
                               )}
                               {isAdmin && hasSafeCalLink && (
@@ -1160,22 +1195,22 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                   rel="noopener noreferrer"
                                   className="text-[10px] font-semibold text-[#2855C5] hover:underline"
                                 >
-                                  Calendar ↗
+                                  {locale('Calendar ↗', 'التقويم ↗')}
                                 </a>
                               )}
                             </div>
                           ) : sessionEnded ? (
-                            <span className="text-[10px] text-[#8b94a1]">Session ended</span>
+                            <span className="text-[10px] text-[#8b94a1]">{locale('Session ended', 'انتهت الجلسة')}</span>
                           ) : (
                             <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-900">
-                              Unlocks 15m before session
+                              {locale('Unlocks 15m before session', 'يُفتح قبل الجلسة بـ 15 د')}
                             </span>
                           )
                         ) : isConfirmed ? (
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                Missing Meet
+                                {locale('Missing Meet', 'بدون رابط')}
                               </span>
                               <button
                                 type="button"
@@ -1183,7 +1218,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                 disabled={isRowLoading}
                                 className="rounded-full bg-[#2855C5] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#14243b] disabled:opacity-50"
                               >
-                                {isRowLoading ? 'Creating...' : '+ Generate Meet'}
+                                {isRowLoading ? locale('Creating...', 'جاري الإنشاء...') : locale('+ Generate Meet', '+ إنشاء رابط')}
                               </button>
                               <button
                                 type="button"
@@ -1193,7 +1228,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                 }}
                                 className="text-[10px] font-bold text-[#637084] underline hover:text-[#14243b]"
                               >
-                                Set URL
+                                {locale('Set URL', 'تحديد رابط')}
                               </button>
                             </div>
                             {b.googleMeetError && (
@@ -1204,7 +1239,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                           </div>
                         ) : (
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] text-[#8b94a1]">Created on approval</span>
+                            <span className="text-[10px] text-[#8b94a1]">{locale('Created on approval', 'يُنشأ عند التأكيد')}</span>
                             <button
                               type="button"
                               onClick={() => {
@@ -1213,14 +1248,14 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                               }}
                               className="text-[10px] font-bold text-[#637084] underline hover:text-[#14243b]"
                             >
-                              Set URL
+                              {locale('Set URL', 'تحديد رابط')}
                             </button>
                           </div>
                         )
                       ) : (
                         <div className="space-y-0.5">
                           <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 border border-neutral-200 px-2 py-0.5 text-[10px] font-bold text-neutral-800">
-                            In-Person
+                            {locale('In-Person', 'حضوري')}
                           </span>
                           {b.location?.address && (
                             <p className="text-[11px] text-[#14243b] font-medium truncate max-w-[180px]" title={b.location.address}>
@@ -1235,7 +1270,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                               rel="noreferrer"
                               className="text-[10px] text-[#2855C5] font-semibold hover:underline block"
                             >
-                              Maps ↗
+                              {locale('Maps ↗', 'الخريطة ↗')}
                             </a>
                           )}
                         </div>
@@ -1247,27 +1282,27 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                       {isConfirmed ? (
                         b.attendanceStatus === 'completed' ? (
                           <span className="inline-block rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
-                            Completed
+                            {locale('Completed', 'مكتملة')}
                           </span>
                         ) : b.attendanceStatus === 'disputed' ? (
                           <span className="inline-block rounded-full bg-rose-100 text-rose-800 px-2 py-0.5 text-[10px] font-bold">
-                            Disputed
+                            {locale('Disputed', 'متنازع عليها')}
                           </span>
                         ) : b.attendanceStatus === 'client_absent' ? (
                           <span className="inline-block rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
-                            Client Absent
+                            {locale('Client Absent', 'تغيّب العميل')}
                           </span>
                         ) : b.attendanceStatus === 'expert_absent' ? (
                           <span className="inline-block rounded-full bg-rose-100 text-rose-800 px-2 py-0.5 text-[10px] font-bold">
-                            Expert Absent
+                            {locale('Expert Absent', 'تغيّب الخبير')}
                           </span>
                         ) : sessionEnded ? (
                           <div className="flex items-center gap-1">
                             {b.expertAttendanceReport ? (
                               <span className="text-[10px] text-[#8b94a1] font-semibold">
                                 {b.expertAttendanceReport.response === 'attended'
-                                  ? '✓ You Attended'
-                                  : '✕ You Marked Absent'}
+                                  ? locale('✓ You Attended', '✓ أكدت الحضور')
+                                  : locale('✕ You Marked Absent', '✕ سجّلت غياباً')}
                               </span>
                             ) : (
                               <>
@@ -1277,10 +1312,10 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                     setAttendanceNotes('')
                                     setAttendanceModal({ booking: b, response: 'attended' })
                                   }}
-                                  title="Confirm session took place"
+                                  title={locale('Confirm session took place', 'تأكيد إتمام الجلسة')}
                                   className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold hover:bg-emerald-600 hover:text-white"
                                 >
-                                  ✓ Attended
+                                  {locale('✓ Attended', '✓ حضر')}
                                 </button>
                                 <button
                                   type="button"
@@ -1288,16 +1323,16 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                     setAttendanceNotes('')
                                     setAttendanceModal({ booking: b, response: 'absent' })
                                   }}
-                                  title="Report client no-show"
+                                  title={locale('Report client no-show', 'الإبلاغ عن غياب العميل')}
                                   className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 text-[10px] font-bold hover:bg-rose-600 hover:text-white"
                                 >
-                                  ✕ No-show
+                                  {locale('✕ No-show', '✕ لم يحضر')}
                                 </button>
                               </>
                             )}
                           </div>
                         ) : (
-                          <span className="text-[10px] text-[#8b94a1]">Pending session</span>
+                          <span className="text-[10px] text-[#8b94a1]">{locale('Pending session', 'بانتظار موعد الجلسة')}</span>
                         )
                       ) : (
                         <span className="text-[10px] text-[#8b94a1]">—</span>
@@ -1319,36 +1354,28 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                   : 'bg-neutral-100 text-neutral-700'
                             }`}
                         >
-                          {b.status === 'awaiting_payment'
-                            ? 'Awaiting Payment'
-                            : b.status === 'awaiting_verification'
-                              ? 'Awaiting Verification'
-                              : b.status === 'confirmed'
-                                ? 'Confirmed'
-                                : b.status === 'rejected'
-                                  ? 'Declined'
-                                  : b.status}
+                          {statusLabel(b.status)}
                         </span>
                         {b.cancellation?.refundStatus === 'pending_admin' && (
                           <div className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 leading-tight">
-                            InstaPay Refund: {b.cancellation.refundAmount} {b.cancellation.currency || b.currency || 'EGP'} ({b.cancellation.refundPercentage}%)
+                            {locale('InstaPay Refund:', 'استرداد إنستاباي:')} {b.cancellation.refundAmount} {currencyLabel(b.cancellation.currency || b.currency)} ({b.cancellation.refundPercentage}%)
                             {b.cancellation.instapayAddress && (
                               <span className="block font-mono text-[9px] text-rose-800 mt-0.5">
-                                To: {b.cancellation.instapayAddress}
+                                {locale('To:', 'إلى:')} {b.cancellation.instapayAddress}
                               </span>
                             )}
                           </div>
                         )}
                         {b.cancellation?.refundStatus === 'processed' && (
                           <div className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-0.5">
-                            Refunded: {b.cancellation.refundAmount} {b.cancellation.currency || b.currency || 'EGP'}
+                            {locale('Refunded:', 'تم الاسترداد:')} {b.cancellation.refundAmount} {currencyLabel(b.cancellation.currency || b.currency)}
                           </div>
                         )}
                         {(b.rescheduleCount || 0) > 0 && (
                           <div className="text-[10px] font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg px-2 py-0.5">
-                            Rescheduled {b.rescheduleCount}/2
+                            {locale('Rescheduled', 'أُعيدت جدولتها')} {b.rescheduleCount}/2
                             {typeof b.maxRefundPercentageCap === 'number' && b.maxRefundPercentageCap < 100 && (
-                              <span className="text-amber-800 font-bold"> · Cap {b.maxRefundPercentageCap}%</span>
+                              <span className="text-amber-800 font-bold"> · {locale('Cap', 'الحد')} {b.maxRefundPercentageCap}%</span>
                             )}
                           </div>
                         )}
@@ -1356,7 +1383,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                     </td>
 
                     {/* Actions Column */}
-                    <td className="py-3.5 px-4 text-right">
+                    <td className="py-3.5 px-4 text-end">
                       <div className="flex items-center justify-end gap-1.5">
                         {isAdmin && b.cancellation?.refundStatus === 'pending_admin' && (
                           <button
@@ -1368,16 +1395,16 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                             }}
                             className="rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-rose-700 transition"
                           >
-                            Process Refund
+                            {locale('Process Refund', 'تنفيذ الاسترداد')}
                           </button>
                         )}
                         {b.rescheduleToken && (
                           <Link
-                            href={`/bookings/${b._id}?token=${b.rescheduleToken}`}
+                            href={`${isAr ? '/ar' : ''}/bookings/${b._id}?token=${b.rescheduleToken}`}
                             target="_blank"
                             className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#14243b] hover:bg-[#E2E8F0]"
                           >
-                            Hub ↗
+                            {locale('Hub ↗', 'صفحة الحجز ↗')}
                           </Link>
                         )}
                         {hasSafeReceiptUrl && (
@@ -1386,7 +1413,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                             onClick={() => setSelectedReceipt(b)}
                             className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-[10px] font-bold text-[#14243b] hover:bg-[#E2E8F0]"
                           >
-                            Receipt
+                            {locale('Receipt', 'الإيصال')}
                           </button>
                         )}
                         {['awaiting_verification', 'pending', 'awaiting_payment'].includes(
@@ -1396,7 +1423,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                               {b.status === 'awaiting_payment' ? (
                                 <>
                                   <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
-                                    Awaiting Payment
+                                    {locale('Awaiting Payment', 'بانتظار الدفع')}
                                   </span>
                                   {isAdmin && (
                                     <button
@@ -1409,7 +1436,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                       className="rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 transition cursor-pointer"
                                       title="Mark as paid and confirm appointment"
                                     >
-                                      Mark Paid
+                                      {locale('Mark Paid', 'تأكيد الدفع')}
                                     </button>
                                   )}
                                 </>
@@ -1423,11 +1450,11 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                                   disabled={isRowLoading}
                                   className="rounded-full bg-[#14243b] px-3 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                                 >
-                                  Approve
+                                  {locale('Approve', 'قبول')}
                                 </button>
                               ) : (
                                 <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
-                                  Awaiting Admin Review
+                                  {locale('Awaiting Admin Review', 'بانتظار مراجعة الإدارة')}
                                 </span>
                               )}
                               {isAdmin && (
@@ -1481,9 +1508,11 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
           <div className="w-full max-w-md rounded-3xl bg-white p-6 text-[#14243b] shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#14243b]">Google Meet Link</h3>
+                <h3 className="text-base font-bold text-[#14243b]">
+                  {locale('Google Meet Link', 'رابط جوجل ميت')}
+                </h3>
                 <p className="text-[11px] text-[#8b94a1]">
-                  Reference #
+                  {locale('Reference #', 'مرجع #')}
                   {meetModalBooking.reference || meetModalBooking._id.slice(-6).toUpperCase()} —{' '}
                   {meetModalBooking.clientName}
                 </p>
@@ -1500,7 +1529,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             <form onSubmit={handleSaveMeetLink} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-[#14243b] mb-1">
-                  Google Meet Room URL
+                  {locale('Google Meet Room URL', 'رابط غرفة جوجل ميت')}
                 </label>
                 <input
                   type="url"
@@ -1511,8 +1540,10 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#14243b] outline-none focus:border-[#2855C5]"
                 />
                 <p className="mt-1 text-[10px] text-[#8b94a1]">
-                  If this booking is confirmed, both client and expert will receive an email update
-                  with this joining link.
+                  {locale(
+                    'If this booking is confirmed, both client and expert will receive an email update with this joining link.',
+                    'إذا كان الحجز مؤكداً، سيتلقى كل من العميل والخبير بريداً إلكترونياً يحتوي على رابط الانضمام.'
+                  )}
                 </p>
               </div>
 
@@ -1522,14 +1553,14 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                   onClick={() => setMeetModalBooking(null)}
                   className="rounded-full px-4 py-2 text-xs font-bold text-[#637084] hover:bg-[#F1F5F9]"
                 >
-                  Cancel
+                  {locale('Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
                   disabled={savingMeetLink}
                   className="rounded-full bg-[#14243b] px-5 py-2 text-xs font-bold text-white hover:bg-[#2855C5] disabled:opacity-50"
                 >
-                  {savingMeetLink ? 'Saving...' : 'Save & Notify Parties'}
+                  {savingMeetLink ? locale('Saving...', 'جاري الحفظ...') : locale('Save & Notify Parties', 'حفظ وإرسال إشعار')}
                 </button>
               </div>
             </form>
@@ -1713,8 +1744,8 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <h3 className="text-base font-bold">
                 {attendanceModal.response === 'attended'
-                  ? 'Confirm Session Completion'
-                  : 'Report Client No-Show'}
+                  ? locale('Confirm Session Completion', 'تأكيد إتمام الجلسة')
+                  : locale('Report Client No-Show', 'الإبلاغ عن عدم حضور العميل')}
               </h3>
               <button
                 type="button"
@@ -1727,8 +1758,12 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
 
             <p className="text-xs text-[#637084] leading-relaxed">
               {attendanceModal.response === 'attended'
-                ? `Confirm that session ${attendanceModal.booking.reference || ''} with ${attendanceModal.booking.clientName} took place.`
-                : `Report that ${attendanceModal.booking.clientName} did not attend session ${attendanceModal.booking.reference || ''}.`}
+                ? isAr
+                  ? `تأكيد إتمام الجلسة ${attendanceModal.booking.reference || ''} مع ${attendanceModal.booking.clientName}.`
+                  : `Confirm that session ${attendanceModal.booking.reference || ''} with ${attendanceModal.booking.clientName} took place.`
+                : isAr
+                  ? `الإبلاغ عن عدم حضور ${attendanceModal.booking.clientName} للجلسة ${attendanceModal.booking.reference || ''}.`
+                  : `Report that ${attendanceModal.booking.clientName} did not attend session ${attendanceModal.booking.reference || ''}.`}
             </p>
 
             <textarea
@@ -1737,8 +1772,8 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
               onChange={(e) => setAttendanceNotes(e.target.value)}
               placeholder={
                 attendanceModal.response === 'attended'
-                  ? 'Optional session completion notes...'
-                  : 'Reason or notes regarding client absence...'
+                  ? locale('Optional session completion notes...', 'ملاحظات اختيارية حول إتمام الجلسة...')
+                  : locale('Reason or notes regarding client absence...', 'سبب أو ملاحظات حول غياب العميل...')
               }
               className="w-full rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#14243b] outline-none focus:border-[#2855C5]"
             />
@@ -1749,7 +1784,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 onClick={() => setAttendanceModal(null)}
                 className="rounded-full px-4 py-2 text-xs font-bold text-[#637084] hover:bg-[#F1F5F9]"
               >
-                Cancel
+                {locale('Cancel', 'إلغاء')}
               </button>
               <button
                 type="submit"
@@ -1759,7 +1794,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                   : 'bg-rose-600 hover:bg-rose-700'
                   }`}
               >
-                {submittingAttendance ? 'Saving...' : 'Submit Attendance'}
+                {submittingAttendance ? locale('Saving...', 'جاري الحفظ...') : locale('Submit Attendance', 'إرسال تقرير الحضور')}
               </button>
             </div>
           </form>
@@ -1772,9 +1807,11 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
           <div className="w-full max-w-lg rounded-3xl bg-white p-6 text-[#14243b] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#14243b]">InstaPay Receipt</h3>
+                <h3 className="text-base font-bold text-[#14243b]">
+                  {locale('InstaPay Receipt', 'إيصال إنستاباي')}
+                </h3>
                 <p className="text-[11px] text-[#8b94a1]">
-                  Reference #
+                  {locale('Reference #', 'مرجع #')}
                   {selectedReceipt.reference || selectedReceipt._id.slice(-6).toUpperCase()} —{' '}
                   {selectedReceipt.clientName}
                 </p>
@@ -1797,19 +1834,21 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                   className="mx-auto rounded-xl max-h-[50vh] object-contain"
                 />
               ) : (
-                <p className="py-12 text-xs text-[#8b94a1]">No valid image file available</p>
+                <p className="py-12 text-xs text-[#8b94a1]">
+                  {locale('No valid image file available', 'لا توجد صورة إيصال صالحة')}
+                </p>
               )}
             </div>
 
             <div className="flex items-center justify-between border-t border-[#E2E8F0] pt-4">
               <span className="text-xs font-bold text-[#14243b]">
-                Amount: {selectedReceipt.amount} {selectedReceipt.currency || 'EGP'}
+                {locale('Amount:', 'المبلغ:')} {selectedReceipt.amount} {currencyLabel(selectedReceipt.currency)}
               </span>
               <div className="flex items-center gap-2">
                 {isAdmin &&
-                ['awaiting_verification', 'pending', 'awaiting_payment'].includes(
-                  selectedReceipt.status,
-                ) ? (
+                  ['awaiting_verification', 'pending', 'awaiting_payment'].includes(
+                    selectedReceipt.status,
+                  ) ? (
                   <>
                     <button
                       type="button"
@@ -1821,7 +1860,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                       }}
                       className="rounded-full px-4 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
                     >
-                      Decline
+                      {locale('Decline', 'رفض')}
                     </button>
                     <button
                       type="button"
@@ -1830,8 +1869,8 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                       className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
                       {actionLoadingId === selectedReceipt._id
-                        ? 'Approving...'
-                        : 'Approve & Create Meet'}
+                        ? locale('Approving...', 'جاري الموافقة...')
+                        : locale('Approve & Create Meet', 'موافقة وإنشاء رابط')}
                     </button>
                   </>
                 ) : (
@@ -1840,7 +1879,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                     onClick={() => setSelectedReceipt(null)}
                     className="rounded-full bg-[#14243b] px-5 py-2 text-xs font-bold text-white"
                   >
-                    Close
+                    {locale('Close', 'إغلاق')}
                   </button>
                 )}
               </div>
@@ -1856,7 +1895,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#14243b]">
-                  Client Intake Form &amp; Files
+                  {locale('Client Intake Form & Files', 'نموذج وملفات العميل')}
                 </h3>
                 <p className="text-xs text-[#637084]">
                   {viewIntakeBooking.clientName} — #{viewIntakeBooking.reference || viewIntakeBooking._id.slice(-6).toUpperCase()}
@@ -1875,7 +1914,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
               {viewIntakeBooking.intakeAnswers?.map((ans, idx) => (
                 <div key={idx} className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
                   <p className="text-xs font-bold text-[#14243b]">
-                    <span className="text-[#8b94a1] mr-1">Q{idx + 1}:</span>
+                    <span className="text-[#8b94a1] me-1">{isAr ? `س${idx + 1}:` : `Q${idx + 1}:`}</span>
                     {ans.question}
                   </p>
                   {ans.type === 'pdf' ? (
@@ -1886,10 +1925,12 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                         rel="noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:underline"
                       >
-                        Open Client PDF Document ↗
+                        {locale('Open Client PDF Document ↗', 'فتح مستند PDF الخاص بالعميل ↗')}
                       </a>
                     ) : (
-                      <span className="text-xs text-[#8b94a1] italic">No file uploaded</span>
+                      <span className="text-xs text-[#8b94a1] italic">
+                        {locale('No file uploaded', 'لم يتم رفع ملف')}
+                      </span>
                     )
                   ) : ans.type === 'image' ? (
                     ans.answer ? (
@@ -1907,11 +1948,13 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                           rel="noreferrer"
                           className="text-[11px] font-bold text-[#2855C5] hover:underline"
                         >
-                          View Full Image ↗
+                          {locale('View Full Image ↗', 'عرض الصورة بالكامل ↗')}
                         </a>
                       </div>
                     ) : (
-                      <span className="text-xs text-[#8b94a1] italic">No image uploaded</span>
+                      <span className="text-xs text-[#8b94a1] italic">
+                        {locale('No image uploaded', 'لم يتم رفع صورة')}
+                      </span>
                     )
                   ) : (
                     <p className="text-xs text-[#14243b] whitespace-pre-line bg-white p-2.5 rounded-xl border border-[#E2E8F0]">
@@ -1928,7 +1971,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 onClick={() => setViewIntakeBooking(null)}
                 className="rounded-full bg-[#14243b] px-5 py-2 text-xs font-bold text-white hover:bg-[#2855C5]"
               >
-                Close
+                {locale('Close', 'إغلاق')}
               </button>
             </div>
           </div>
@@ -2289,10 +2332,13 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#14243b]">
-                  Log External Session
+                  {locale('Log External Session', 'تسجيل جلسة خارجية')}
                 </h3>
                 <p className="text-[11px] text-[#637084]">
-                  Record a session booked outside Bok Bok to track all your earnings in one place.
+                  {locale(
+                    'Record a session booked outside Bok Bok to track all your earnings in one place.',
+                    'سجّل جلسة تم حجزها خارج بوك بوك لمتابعة جميع أرباحك في مكان واحد.'
+                  )}
                 </p>
               </div>
               <button
@@ -2305,13 +2351,16 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             </div>
 
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-[11px] font-semibold text-emerald-900">
-              0% Bok Bok commission — 100% of this session counts toward your personal analytics and net profit.
+              {locale(
+                '0% Bok Bok commission — 100% of this session counts toward your personal analytics and net profit.',
+                '0% عمولة بوك بوك — 100% من قيمة هذه الجلسة تُحسب في تحليلاتك وصافي أرباحك.'
+              )}
             </div>
 
             {/* Booking Source Selector */}
             <div>
               <label className="block text-xs font-bold text-[#14243b] mb-1.5">
-                Where was this session booked from? *
+                {locale('Where was this session booked from? *', 'من أين تم حجز هذه الجلسة؟ *')}
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {EXTERNAL_BOOKING_SOURCE_OPTIONS.map((opt) => (
@@ -2319,13 +2368,12 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                     key={opt.id}
                     type="button"
                     onClick={() => setExtSource(opt.id)}
-                    className={`rounded-xl border px-2.5 py-2 text-[11px] font-bold transition text-center cursor-pointer ${
-                      extSource === opt.id
+                    className={`rounded-xl border px-2.5 py-2 text-[11px] font-bold transition text-center cursor-pointer ${extSource === opt.id
                         ? 'border-[#14243b] bg-[#14243b] text-white'
                         : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#14243b] hover:border-[#14243b]'
-                    }`}
+                      }`}
                   >
-                    {opt.labelEn}
+                    {isAr ? opt.labelAr : opt.labelEn}
                   </button>
                 ))}
               </div>
@@ -2334,7 +2382,10 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                   type="text"
                   value={extCustomSource}
                   onChange={(e) => setExtCustomSource(e.target.value)}
-                  placeholder="Specify platform or source name (e.g. Calendly, Upwork, Friend)..."
+                  placeholder={locale(
+                    'Specify platform or source name (e.g. Calendly, Upwork, Friend)...',
+                    'حدد اسم المنصة أو المصدر (مثال: كاليندلي، صديق...)'
+                  )}
                   className="mt-2 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 />
               )}
@@ -2344,7 +2395,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-bold text-[#14243b] mb-1">
-                  Link to Service (Optional)
+                  {locale('Link to Service (Optional)', 'ربط بخدمة (اختياري)')}
                 </label>
                 <select
                   value={extServiceId}
@@ -2353,7 +2404,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                     setExtServiceId(id)
                     const match = expertServices.find((s) => s._id === id)
                     if (match) {
-                      setExtServiceTitle(match.title?.en || match.title?.ar || '')
+                      setExtServiceTitle((isAr ? match.title?.ar || match.title?.en : match.title?.en || match.title?.ar) || '')
                       if (match.durationMinutes) setExtDuration(String(match.durationMinutes))
                       if (typeof match.price === 'number') setExtAmount(String(match.price))
                       if (match.currency) setExtCurrency(match.currency)
@@ -2361,23 +2412,23 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                   }}
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 >
-                  <option value="">Custom session title...</option>
+                  <option value="">{locale('Custom session title...', 'عنوان جلسة مخصص...')}</option>
                   {expertServices.map((s) => (
                     <option key={s._id} value={s._id}>
-                      {s.title?.en || s.title?.ar || 'Service'} ({s.price ?? 0} {s.currency || 'EGP'})
+                      {(isAr ? s.title?.ar || s.title?.en : s.title?.en || s.title?.ar) || locale('Service', 'خدمة')} ({s.price ?? 0} {currencyLabel(s.currency)})
                     </option>
                   ))}
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#14243b] mb-1">
-                  Session Title
+                  {locale('Session Title', 'عنوان الجلسة')}
                 </label>
                 <input
                   type="text"
                   value={extServiceTitle}
                   onChange={(e) => setExtServiceTitle(e.target.value)}
-                  placeholder="e.g. 1-on-1 Strategy Call"
+                  placeholder={locale('e.g. 1-on-1 Strategy Call', 'مثال: مكالمة استراتيجية فردية')}
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 />
               </div>
@@ -2387,20 +2438,20 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-bold text-[#14243b] mb-1">
-                  Client Name *
+                  {locale('Client Name *', 'اسم العميل *')}
                 </label>
                 <input
                   type="text"
                   required
                   value={extClientName}
                   onChange={(e) => setExtClientName(e.target.value)}
-                  placeholder="Full name"
+                  placeholder={locale('Full name', 'الاسم الكامل')}
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 />
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#14243b] mb-1">
-                  Client Phone (Optional)
+                  {locale('Client Phone (Optional)', 'هاتف العميل (اختياري)')}
                 </label>
                 <input
                   type="tel"
@@ -2415,7 +2466,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             {/* Date, Time & Duration */}
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-bold text-[#14243b] mb-1">Date *</label>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">{locale('Date *', 'التاريخ *')}</label>
                 <input
                   type="date"
                   required
@@ -2425,7 +2476,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#14243b] mb-1">Time *</label>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">{locale('Time *', 'الوقت *')}</label>
                 <input
                   type="time"
                   required
@@ -2435,7 +2486,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#14243b] mb-1">Duration (min)</label>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">{locale('Duration (min)', 'المدة (دقيقة)')}</label>
                 <input
                   type="number"
                   min={10}
@@ -2450,7 +2501,7 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
             {/* Amount, Currency & Mode */}
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-bold text-[#14243b] mb-1">Amount Paid *</label>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">{locale('Amount Paid *', 'المبلغ المدفوع *')}</label>
                 <input
                   type="number"
                   required
@@ -2458,43 +2509,43 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                   step="0.01"
                   value={extAmount}
                   onChange={(e) => setExtAmount(e.target.value)}
-                  placeholder="e.g. 500"
+                  placeholder={locale('e.g. 500', 'مثال: 500')}
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#14243b] mb-1">Currency</label>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">{locale('Currency', 'العملة')}</label>
                 <select
                   value={extCurrency}
                   onChange={(e) => setExtCurrency(e.target.value)}
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 >
-                  <option value="EGP">EGP</option>
+                  <option value="EGP">{isAr ? 'جنيه مصري (EGP)' : 'EGP'}</option>
                   <option value="USD">USD</option>
                   <option value="SAR">SAR</option>
                   <option value="AED">AED</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#14243b] mb-1">Format</label>
+                <label className="block text-xs font-bold text-[#14243b] mb-1">{locale('Format', 'الطريقة')}</label>
                 <select
                   value={extDeliveryMode}
                   onChange={(e) => setExtDeliveryMode(e.target.value as 'ONLINE' | 'IN_PERSON')}
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
                 >
-                  <option value="ONLINE">Online</option>
-                  <option value="IN_PERSON">In-Person</option>
+                  <option value="ONLINE">{locale('Online', 'أونلاين')}</option>
+                  <option value="IN_PERSON">{locale('In-Person', 'حضوري')}</option>
                 </select>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#14243b] mb-1">Notes (Optional)</label>
+              <label className="block text-xs font-bold text-[#14243b] mb-1">{locale('Notes (Optional)', 'ملاحظات (اختياري)')}</label>
               <input
                 type="text"
                 value={extNotes}
                 onChange={(e) => setExtNotes(e.target.value)}
-                placeholder="Optional note for your personal records..."
+                placeholder={locale('Optional note for your personal records...', 'ملاحظة اختيارية لسجلاتك الشخصية...')}
                 className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#14243b] outline-none focus:border-[#14243b]"
               />
             </div>
@@ -2506,14 +2557,14 @@ export function BookingsManager({ expertId, isAdmin = false }: BookingsManagerPr
                 disabled={savingExternal}
                 className="rounded-full px-4 py-2 text-xs font-bold text-[#637084] hover:bg-[#F1F5F9]"
               >
-                Cancel
+                {locale('Cancel', 'إلغاء')}
               </button>
               <button
                 type="submit"
                 disabled={savingExternal}
                 className="rounded-full bg-[#14243b] px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer"
               >
-                {savingExternal ? 'Saving...' : 'Save External Session'}
+                {savingExternal ? locale('Saving...', 'جاري الحفظ...') : locale('Save External Session', 'حفظ الجلسة الخارجية')}
               </button>
             </div>
           </form>

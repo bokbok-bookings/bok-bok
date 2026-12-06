@@ -41,12 +41,13 @@ export async function GET(request: Request) {
       )
     }
 
-    // Mark as verified
+    // Mark as verified and activate account (unless disabled by admin)
     await usersCol.updateOne(
       { _id: user._id },
       {
         $set: {
           emailVerified: true,
+          ...(user.status !== 'disabled' ? { status: 'active' } : {}),
           updatedAt: new Date(),
         },
         $unset: {

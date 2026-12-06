@@ -506,8 +506,11 @@ function CatalogListingContent({ view, title, subtitle }: CatalogListingProps) {
 
                     <div className="p-5 sm:p-6 pt-4 mt-4 border-t border-border">
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="relative size-7 overflow-hidden rounded-full bg-secondary">
+                        <Link
+                          href={localeHref(`/experts/${item.expertSlug || item.expertId}`)}
+                          className="flex items-center gap-2 group/expert min-w-0"
+                        >
+                          <div className="relative size-7 shrink-0 overflow-hidden rounded-full bg-secondary ring-1 ring-border group-hover/expert:ring-accent transition">
                             <Image
                               src={item.expertImage || '/experts/layla.png'}
                               alt={item.expertName || 'Expert'}
@@ -515,10 +518,10 @@ function CatalogListingContent({ view, title, subtitle }: CatalogListingProps) {
                               className="object-cover"
                             />
                           </div>
-                          <span className="text-xs font-bold text-primary truncate max-w-[120px]">
+                          <span className="text-xs font-bold text-primary group-hover/expert:underline underline-offset-2 truncate max-w-[120px]">
                             {item.expertName}
                           </span>
-                        </div>
+                        </Link>
 
                         <Link
                           href={localeHref(`/services/${item.slug || item._id}`)}

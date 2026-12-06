@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
-import { getExpertsCollection, toObjectId } from '@/lib/db'
+import { getExpertsCollection, getSettingsCollection, toObjectId } from '@/lib/db'
 import { getSession } from '@/lib/auth/session'
 import { isAllowedMvpCategory, isAllowedMvpSubcategory } from '@/lib/data/categories'
+import { DEFAULT_WEEKLY_SCHEDULE, DEFAULT_SLOT_INTERVAL } from '@/lib/data/availability'
+import { getExpertSettingsKey } from '@/lib/availability-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -138,6 +140,29 @@ export async function POST(request: Request) {
         },
       }
     )
+
+    // Ensure a default working schedule exists so the expert can manage it later in /dashboard/availability
+    try {
+      const settingsCol = await getSettingsCollection()
+      const settingsKey = getExpertSettingsKey(expertObjId.toString())
+      await settingsCol.updateOne(
+        { $or: [{ expertId: expertObjId }, { key: settingsKey }] },
+        {
+          $setOnInsert: {
+            key: settingsKey,
+            expertId: expertObjId,
+            value: {
+              weeklySchedule: DEFAULT_WEEKLY_SCHEDULE,
+              slotIntervalMinutes: DEFAULT_SLOT_INTERVAL,
+            },
+            updatedAt: new Date(),
+          },
+        },
+        { upsert: true },
+      )
+    } catch (schedErr) {
+      console.warn('[Onboarding Submit] Default schedule seed warning:', schedErr)
+    }
 
     return NextResponse.json({
       success: true,

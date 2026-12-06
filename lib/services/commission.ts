@@ -5,8 +5,8 @@
  * executed directly in unit tests as well as server routes and client UIs.
  */
 
-export const DEFAULT_EXPERT_REFERRAL_PERCENT = 10
-export const DEFAULT_PLATFORM_PERCENT = 20
+export const DEFAULT_EXPERT_REFERRAL_PERCENT = 5
+export const DEFAULT_PLATFORM_PERCENT = 15
 export const ATTRIBUTION_WINDOW_DAYS = 30
 export const ATTRIBUTION_WINDOW_MS = ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60 * 1000
 export const ATTRIBUTION_COOKIE_NAME = 'bok_refs'
@@ -329,15 +329,15 @@ export const EXTERNAL_BOOKING_SOURCE_OPTIONS: ReadonlyArray<{
   labelEn: string
   labelAr: string
 }> = [
-  { id: 'whatsapp', labelEn: 'WhatsApp', labelAr: 'واتساب' },
-  { id: 'instagram', labelEn: 'Instagram', labelAr: 'إنستجرام' },
-  { id: 'linkedin', labelEn: 'LinkedIn', labelAr: 'لينكدإن' },
-  { id: 'phone', labelEn: 'Phone Call', labelAr: 'مكالمة هاتفية' },
-  { id: 'direct_referral', labelEn: 'Direct / Word of Mouth', labelAr: 'توصية مباشرة' },
-  { id: 'other_platform', labelEn: 'Other Platform', labelAr: 'منصة أخرى' },
-  { id: 'in_person', labelEn: 'Walk-in / In-Person', labelAr: 'حجز حضوري مباشر' },
-  { id: 'other', labelEn: 'Other', labelAr: 'أخرى' },
-]
+    { id: 'whatsapp', labelEn: 'WhatsApp', labelAr: 'واتساب' },
+    { id: 'instagram', labelEn: 'Instagram', labelAr: 'إنستجرام' },
+    { id: 'linkedin', labelEn: 'LinkedIn', labelAr: 'لينكدإن' },
+    { id: 'phone', labelEn: 'Phone Call', labelAr: 'مكالمة هاتفية' },
+    { id: 'direct_referral', labelEn: 'Direct / Word of Mouth', labelAr: 'توصية مباشرة' },
+    { id: 'other_platform', labelEn: 'Other Platform', labelAr: 'منصة أخرى' },
+    { id: 'in_person', labelEn: 'Walk-in / In-Person', labelAr: 'حجز حضوري مباشر' },
+    { id: 'other', labelEn: 'Other', labelAr: 'أخرى' },
+  ]
 
 export function isValidExternalBookingSource(val: unknown): val is ExternalBookingSource {
   return (

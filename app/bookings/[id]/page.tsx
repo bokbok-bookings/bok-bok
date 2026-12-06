@@ -4,7 +4,7 @@ import React, { useState, useEffect, use } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { BrandLogo } from '@/components/brand/logo'
-import { Video, Calendar, Clock, AlertCircle, CheckCircle, ArrowRight, ShieldCheck, UserCheck, XCircle, ChevronLeft, ChevronRight, Star, X, AlertTriangle } from 'lucide-react'
+import { Video, Calendar, Clock, AlertCircle, CheckCircle, ArrowRight, ShieldCheck, UserCheck, XCircle, ChevronLeft, ChevronRight, ChevronDown, Star, X, AlertTriangle } from 'lucide-react'
 import type { TimeSlot, DayAvailability } from '@/lib/data/availability'
 import { formatDateLabel, formatSlotLabel } from '@/lib/data/availability'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -28,6 +28,33 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
   const [error, setError] = useState<string | null>(null)
   const [paymentParam, setPaymentParam] = useState<'success' | 'failed' | null>(null)
   const [paymentReason, setPaymentReason] = useState<string | null>(null)
+
+  // Collapsible page sections — first section (overview) open by default
+  const [openSections, setOpenSections] = useState<{
+    overview: boolean
+    reschedule: boolean
+    refund: boolean
+    attendance: boolean
+    review: boolean
+  }>({
+    overview: true,
+    reschedule: false,
+    refund: false,
+    attendance: false,
+    review: false,
+  })
+
+  const toggleSection = (key: keyof typeof openSections) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const hash = window.location.hash.replace('#', '')
+    if (hash === 'attendance' || hash === 'review' || hash === 'reschedule' || hash === 'refund') {
+      setOpenSections((prev) => ({ ...prev, [hash]: true }))
+    }
+  }, [])
 
   // Rescheduling states
   const [showReschedulePanel, setShowReschedulePanel] = useState(false)
@@ -220,11 +247,15 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
     }
   }
 
-  // Load calendar days for rescheduling ONLY when the panel is opened (synced with expert availability)
+  const slotsCacheRef = React.useRef<Map<string, TimeSlot[]>>(new Map())
+
+  // Prefetch upcoming days + first open day's slots in a single request as soon as booking loads
+  // (when rescheduling is allowed), so opening the reschedule panel feels instant.
   useEffect(() => {
-    if (!showReschedulePanel || !booking || !booking.isRescheduleAllowed) return
+    if (!booking || !booking.isRescheduleAllowed || !booking.expertId) return
 
     let ignore = false
+    slotsCacheRef.current.clear()
     setLoadingDays(true)
     setSelectedDate('')
     setSelectedTime('')
@@ -233,16 +264,25 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
     const serviceIdParam = booking.serviceId
       ? `&serviceId=${encodeURIComponent(booking.serviceId)}`
       : ''
+    const breakAfter = booking.breakAfterMinutes || 0
     fetch(
-      `/api/availability?expertId=${booking.expertId}&action=days&count=90&duration=${booking.durationMinutes || 45}${serviceIdParam}`,
+      `/api/availability?expertId=${booking.expertId}&action=days&count=90&duration=${booking.durationMinutes || 45}&breakAfter=${breakAfter}&includeFirstSlots=1${serviceIdParam}`,
       { cache: 'no-store' }
     )
       .then((res) => res.json())
       .then((data) => {
         if (!ignore && data.success && Array.isArray(data.days)) {
           setDays(data.days)
-          const firstOpen = data.days.find((d: DayAvailability) => d.hasSlots)
-          if (firstOpen) setSelectedDate(firstOpen.date)
+          if (data.firstDate && Array.isArray(data.firstSlots)) {
+            slotsCacheRef.current.set(data.firstDate, data.firstSlots)
+            setSelectedDate(data.firstDate)
+            setSlots(data.firstSlots)
+            const firstAvailable = data.firstSlots.find((s: TimeSlot) => s.available)
+            if (firstAvailable) setSelectedTime(firstAvailable.time)
+          } else {
+            const firstOpen = data.days.find((d: DayAvailability) => d.hasSlots)
+            if (firstOpen) setSelectedDate(firstOpen.date)
+          }
         }
       })
       .finally(() => {
@@ -253,18 +293,26 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
       ignore = true
     }
   }, [
-    showReschedulePanel,
     booking?.expertId,
     booking?.isRescheduleAllowed,
     booking?.durationMinutes,
+    booking?.breakAfterMinutes,
     booking?.serviceId,
     availabilityRefreshKey,
   ])
 
-  // Load slots for selected reschedule date ONLY when the panel is open
+  // Load slots for selected reschedule date (uses in-memory cache for instant switching)
   useEffect(() => {
     if (!showReschedulePanel || !selectedDate || !booking?.expertId) {
-      setSlots([])
+      return
+    }
+
+    const cached = slotsCacheRef.current.get(selectedDate)
+    if (cached) {
+      setSlots(cached)
+      setLoadingSlots(false)
+      const firstAvailable = cached.find((s: TimeSlot) => s.available)
+      setSelectedTime(firstAvailable ? firstAvailable.time : '')
       return
     }
 
@@ -283,6 +331,7 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
       .then((res) => res.json())
       .then((data) => {
         if (!ignore && data.success && Array.isArray(data.slots)) {
+          slotsCacheRef.current.set(selectedDate, data.slots)
           setSlots(data.slots)
           const firstAvailable = data.slots.find((s: TimeSlot) => s.available)
           if (firstAvailable) setSelectedTime(firstAvailable.time)
@@ -380,7 +429,7 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
           setReviewPopupDismissed(false)
           setShowReviewModal(true)
         }
-        fetchBooking(token)
+        await fetchBooking(token, { silent: true })
       } else {
         alert(json.error || (isAr ? 'تعذر تسجيل الحضور' : 'Failed to submit attendance'))
       }
@@ -641,7 +690,12 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                   )}
                   <span>
                     {isAr ? 'مع الخبير ' : 'With '}
-                    <strong className="text-foreground">{booking.expertName}</strong>
+                    <Link
+                      href={`/experts/${booking.expertSlug || booking.expertId}`}
+                      className="font-bold text-primary hover:underline underline-offset-2 transition"
+                    >
+                      {booking.expertName}
+                    </Link>
                     {booking.expertRole ? ` · ${booking.expertRole}` : ''}
                   </span>
                 </p>
@@ -685,9 +739,22 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                     : isAr ? 'تحويل إنستاباي' : 'InstaPay Transfer'}
                 </p>
               )}
+              <button
+                type="button"
+                onClick={() => toggleSection('overview')}
+                className="mt-2 inline-flex items-center gap-1 rounded-full border border-border bg-secondary/70 px-3 py-1 text-[11px] font-bold text-primary hover:bg-secondary transition"
+              >
+                <span>{openSections.overview ? (isAr ? 'إخفاء التفاصيل' : 'Collapse') : (isAr ? 'عرض التفاصيل' : 'Expand')}</span>
+                <ChevronDown
+                  size={14}
+                  className={`transition-transform duration-200 ${openSections.overview ? 'rotate-180' : ''}`}
+                />
+              </button>
             </div>
           </div>
 
+          {openSections.overview && (
+          <>
           {/* Session Overview Grid */}
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-border bg-background p-4">
@@ -825,7 +892,7 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => {
-                      setTimeout(() => fetchBooking(token), 1500)
+                      setTimeout(() => fetchBooking(token, { silent: true }), 1500)
                     }}
                     className="inline-flex items-center justify-center gap-1.5 rounded-full bg-teal-700 px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-teal-800 transition shrink-0"
                   >
@@ -840,12 +907,25 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
               </div>
             </div>
           )}
+          </>
+          )}
         </div>
 
-        {/* SECTION 2: Rescheduling System (1-on-1 Appointments only; collapsed until clicked) */}
+        {/* SECTION 2: Rescheduling System (1-on-1 Appointments only; collapsible) */}
         {booking.bookingType !== 'WORKSHOP' && booking.bookingType !== 'WEBINAR' && (
-          <div className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-xs space-y-6">
-            <div className="border-b border-border pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div id="reschedule" className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-xs space-y-6">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => toggleSection('reschedule')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  toggleSection('reschedule')
+                }
+              }}
+              className={`${openSections.reschedule ? 'border-b border-border pb-4' : ''} flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none`}
+            >
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-xl font-bold tracking-tight text-primary">
@@ -877,7 +957,7 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                     </>
                   )}
                 </p>
-                {(booking.userRoleInView === 'admin' || booking.userRoleInView === 'expert') && (
+                {openSections.reschedule && (booking.userRoleInView === 'admin' || booking.userRoleInView === 'expert') && (
                   <p className="text-[11px] font-medium text-primary/80 mt-1">
                     {isAr
                       ? `ملاحظة للإدارة/الخبير: الحد الأقصى (${booking.maxReschedules || 2} مرات) يُطبّق على العميل فقط، ويمكن للإدارة والخبير التعديل عند الحاجة دون تقليص سقف الاسترداد.`
@@ -886,16 +966,17 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                 )}
               </div>
 
-              {!deadlinePassed && (
-                <div className="flex items-center gap-2 shrink-0">
-                  {showReschedulePanel ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={loadingDays || loadingSlots}
-                        onClick={() => setAvailabilityRefreshKey((k) => k + 1)}
-                        className="rounded-full border border-border bg-background px-4 py-2 text-xs font-bold text-primary hover:bg-secondary/60 transition disabled:opacity-50"
-                      >
+              <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                {openSections.reschedule && !deadlinePassed && (
+                  <>
+                    {showReschedulePanel ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={loadingDays || loadingSlots}
+                          onClick={() => setAvailabilityRefreshKey((k) => k + 1)}
+                          className="rounded-full border border-border bg-background px-4 py-2 text-xs font-bold text-primary hover:bg-secondary/60 transition disabled:opacity-50"
+                        >
                         {loadingDays || loadingSlots
                           ? (isAr ? 'جاري التحديث...' : 'Syncing...')
                           : (isAr ? 'تحديث المواعيد' : 'Sync Availability')}
@@ -909,21 +990,35 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                       </button>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRescheduleMessage(null)
-                        setShowReschedulePanel(true)
-                      }}
-                      className="rounded-full bg-accent px-5 py-2.5 text-xs font-bold text-primary hover:bg-accent-hover transition shadow-xs"
-                    >
-                      {isAr ? 'إعادة جدولة الجلسة' : 'Reschedule Session'}
-                    </button>
-                  )}
-                </div>
-              )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRescheduleMessage(null)
+                          setShowReschedulePanel(true)
+                        }}
+                        className="rounded-full bg-accent px-5 py-2.5 text-xs font-bold text-primary hover:bg-accent-hover transition shadow-xs"
+                      >
+                        {isAr ? 'إعادة جدولة الجلسة' : 'Reschedule Session'}
+                      </button>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => toggleSection('reschedule')}
+                  aria-label="Toggle reschedule section"
+                  className="grid size-8 place-items-center rounded-full border border-border bg-secondary/70 text-primary hover:bg-secondary transition"
+                >
+                  <ChevronDown
+                    size={16}
+                    className={`transition-transform duration-200 ${openSections.reschedule ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              </div>
             </div>
 
+            {openSections.reschedule && (
+            <>
             {rescheduleMessage && (
               <div
                 className={`rounded-2xl border p-4 text-xs font-semibold ${rescheduleMessage.type === 'success'
@@ -1022,7 +1117,14 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                     </div>
                   </div>
                   {loadingDays ? (
-                    <p className="text-xs text-muted-foreground">{isAr ? 'جاري فحص المواعيد...' : 'Loading available dates...'}</p>
+                    <div className="flex gap-2 overflow-hidden pb-2" aria-label={isAr ? 'جاري فحص المواعيد...' : 'Loading available dates...'}>
+                      {Array.from({ length: 6 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="shrink-0 min-w-[68px] h-[74px] rounded-2xl bg-secondary/80 animate-pulse border border-border/50"
+                        />
+                      ))}
+                    </div>
                   ) : days.filter((d) => d.hasSlots).length === 0 ? (
                     <p className="text-xs text-rose-600">
                       {isAr ? 'لا توجد تواريخ متاحة حالياً في جدول الخبير.' : 'No available dates currently open in the expert schedule.'}
@@ -1064,7 +1166,14 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                       {isAr ? `٢. اختر التوقيت الجديد (${formatDateLabel(selectedDate)})` : `2. Select New Time Slot (${formatDateLabel(selectedDate)})`}
                     </label>
                     {loadingSlots ? (
-                      <p className="text-xs text-muted-foreground">{isAr ? 'جاري تحميل المواعيد...' : 'Loading available slots...'}</p>
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" aria-label={isAr ? 'جاري تحميل المواعيد...' : 'Loading available slots...'}>
+                        {Array.from({ length: 8 }).map((_, idx) => (
+                          <div
+                            key={idx}
+                            className="h-9 rounded-xl bg-secondary/80 animate-pulse border border-border/50"
+                          />
+                        ))}
+                      </div>
                     ) : slots.length === 0 ? (
                       <p className="text-xs text-rose-600">{isAr ? 'لا توجد مواعيد شاغرة في هذا اليوم.' : 'No open slots on this day.'}</p>
                     ) : (
@@ -1142,6 +1251,8 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                 </div>
               </div>
             )}
+            </>
+            )}
           </div>
         )}
 
@@ -1160,8 +1271,19 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
           const isCancelledBooking = booking.status === 'cancelled' || booking.status === 'rejected'
 
           return (
-            <div className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-xs space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-4">
+            <div id="refund" className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-xs space-y-5">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => toggleSection('refund')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    toggleSection('refund')
+                  }
+                }}
+                className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${openSections.refund ? 'border-b border-border pb-4' : ''} cursor-pointer select-none`}
+              >
                 <div className="flex items-center gap-3">
                   <div className="flex size-11 items-center justify-center rounded-2xl bg-secondary text-primary border border-border shrink-0">
                     <ShieldCheck size={22} className="text-primary" />
@@ -1171,13 +1293,21 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                   </h2>
                 </div>
 
-                <div className="text-start sm:text-end">
+                <div className="flex items-center gap-2 text-start sm:text-end">
                   <span className="inline-block rounded-full bg-secondary border border-border px-3 py-1 text-xs font-bold text-primary">
                     {isAr ? 'نسخة مثبتة ومحفوظة مع الحجز' : 'Immutable Snapshot'}
+                  </span>
+                  <span className="grid size-8 place-items-center rounded-full border border-border bg-secondary/70 text-primary">
+                    <ChevronDown
+                      size={16}
+                      className={`transition-transform duration-200 ${openSections.refund ? 'rotate-180' : ''}`}
+                    />
                   </span>
                 </div>
               </div>
 
+              {openSections.refund && (
+              <>
               <p className="text-xs sm:text-sm text-foreground/85 leading-relaxed">
                 {policyDetails.description}
               </p>
@@ -1327,13 +1457,26 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                   ? 'ملاحظة هامة: يحتفظ هذا الحجز بالسياسة المحددة وقت إنشائه ودفع قيمته ولا يتأثر بأي تغيير يجريه الخبير لاحقاً على الخدمة.'
                   : 'Important notice: This booking preserves the exact refund policy active when the booking was created and paid for, completely protected from future edits by the expert.'}
               </p>
+              </>
+              )}
             </div>
           )
         })()}
 
         {/* SECTION 3: Post-Session Attendance Confirmation */}
         <div id="attendance" className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-xs space-y-6">
-          <div className="border-b border-border pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => toggleSection('attendance')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                toggleSection('attendance')
+              }
+            }}
+            className={`${openSections.attendance ? 'border-b border-border pb-4' : ''} flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer select-none`}
+          >
             <div>
               <h2 className="text-xl font-bold tracking-tight text-primary">
                 {isAr ? 'تأكيد حضور الجلسة' : 'Session Attendance Confirmation'}
@@ -1344,8 +1487,8 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                   : 'Automatic Google Meet entry, leave time & duration telemetry with mutual confirmation.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {isOnline && booking.googleMeetLink && isWithin15Minutes && (
+            <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+              {openSections.attendance && isOnline && booking.googleMeetLink && isWithin15Minutes && (
                 <button
                   type="button"
                   disabled={syncingMeet}
@@ -1361,27 +1504,68 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                       : 'Sync Meet Entry/Leave ↻'}
                 </button>
               )}
-              <span
-                className={`rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${booking.attendanceStatus === 'completed' ||
-                  (booking.meetingJoins?.client?.firstJoinedAt &&
-                    booking.meetingJoins?.expert?.firstJoinedAt)
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  : booking.attendanceStatus === 'disputed'
-                    ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                    : 'bg-secondary text-primary border border-accent/30'
-                  }`}
-              >
-                {booking.attendanceStatus === 'completed' ||
-                  (booking.meetingJoins?.client?.firstJoinedAt &&
-                    booking.meetingJoins?.expert?.firstJoinedAt)
+              {(() => {
+                const bothConfirmed =
+                  booking.attendanceStatus === 'completed' ||
+                  Boolean(
+                    booking.meetingJoins?.client?.firstJoinedAt &&
+                      booking.meetingJoins?.expert?.firstJoinedAt,
+                  ) ||
+                  (booking.clientAttendanceReport?.response === 'attended' &&
+                    booking.expertAttendanceReport?.response === 'attended')
+                const clientConfirmed = booking.clientAttendanceReport?.response === 'attended'
+                const expertConfirmed = booking.expertAttendanceReport?.response === 'attended'
+                const isDisputed = booking.attendanceStatus === 'disputed'
+
+                const badgeClass =
+                  bothConfirmed || clientConfirmed || expertConfirmed
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : isDisputed
+                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                      : 'bg-secondary text-primary border border-accent/30'
+
+                const badgeLabel = bothConfirmed
                   ? isAr
-                    ? 'مكتملة (حضر الطرفان)'
-                    : 'Verified · Both Joined'
-                  : booking.attendanceStatus || 'pending'}
-              </span>
+                    ? 'مكتملة ومؤكدة'
+                    : 'Verified · Completed'
+                  : isDisputed
+                    ? isAr
+                      ? 'نزاع قيد المراجعة'
+                      : 'Disputed'
+                    : clientConfirmed
+                      ? isAr
+                        ? 'أكدها العميل'
+                        : 'Confirmed by Client'
+                      : expertConfirmed
+                        ? isAr
+                          ? 'أكدها الخبير'
+                          : 'Confirmed by Expert'
+                        : booking.attendanceStatus || 'pending'
+
+                return (
+                  <span
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${badgeClass}`}
+                  >
+                    {badgeLabel}
+                  </span>
+                )
+              })()}
+              <button
+                type="button"
+                onClick={() => toggleSection('attendance')}
+                aria-label="Toggle attendance section"
+                className="grid size-8 place-items-center rounded-full border border-border bg-secondary/70 text-primary hover:bg-secondary transition"
+              >
+                <ChevronDown
+                  size={16}
+                  className={`transition-transform duration-200 ${openSections.attendance ? 'rotate-180' : ''}`}
+                />
+              </button>
             </div>
           </div>
 
+          {openSections.attendance && (
+          <>
           {/* Real-Time Meeting Room Entry & Leave Telemetry */}
           {isOnline && (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1863,19 +2047,26 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                           : 'Dispute Window Closed (You confirmed session completed with no issues)'}
                       </p>
                       <p className="text-[11px] text-emerald-800 mt-0.5">
-                        {isAr
-                          ? 'تم فتح نافذة التقييم لك مباشرة بالأسفل لمشاركة رأيك في الجلسة والخبير.'
-                          : 'The review window is now open below to share your experience with the expert.'}
+                        {booking.hasReview || booking.review
+                          ? isAr
+                            ? 'شكراً لك — تم إرسال تقييمك للجلسة والخبير بنجاح.'
+                            : 'Thank you — your review has already been submitted.'
+                          : isAr
+                            ? 'تم فتح نافذة التقييم لك مباشرة بالأسفل لمشاركة رأيك في الجلسة والخبير.'
+                            : 'The review window is now open below to share your experience with the expert.'}
                       </p>
                     </div>
                   </div>
-                  <a
-                    href="#review"
-                    className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full bg-accent hover:bg-accent-hover text-primary font-bold px-4 py-2 text-xs transition shadow-2xs"
-                  >
-                    <Star size={14} className="fill-current" />
-                    <span>{isAr ? 'الانتقال لتقييم الجلسة' : 'Go to Review'}</span>
-                  </a>
+                  {!booking.hasReview && !booking.review && (
+                    <a
+                      href="#review"
+                      onClick={() => setOpenSections((prev) => ({ ...prev, review: true }))}
+                      className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full bg-accent hover:bg-accent-hover text-primary font-bold px-4 py-2 text-xs transition shadow-2xs"
+                    >
+                      <Star size={14} className="fill-current" />
+                      <span>{isAr ? 'الانتقال لتقييم الجلسة' : 'Go to Review'}</span>
+                    </a>
+                  )}
                 </div>
               ) : isSessionStarted && booking.isAttendanceReportingOpen ? (
                 <div className="rounded-2xl border border-rose-200/80 bg-rose-50/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1898,12 +2089,25 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
               ) : null}
             </div>
           )}
+          </>
+          )}
         </div>
 
         {/* SECTION 4: Post-Session Review Window (Client Only) */}
         {booking.userRoleInView === 'client' && booking.status === 'confirmed' && (
           <div id="review" className="rounded-3xl border border-border bg-surface p-6 sm:p-8 shadow-xs space-y-5">
-            <div className="border-b border-border pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => toggleSection('review')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  toggleSection('review')
+                }
+              }}
+              className={`${openSections.review ? 'border-b border-border pb-4' : ''} flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer select-none`}
+            >
               <div>
                 <h2 className="text-xl font-bold tracking-tight text-primary flex items-center gap-2">
                   {/* <Star size={20} className="text-amber-500 fill-amber-400" /> */}
@@ -1915,26 +2119,36 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                     : 'The review window opens automatically once the post-session issue/refund period ends and nothing is on hold.'}
                 </p>
               </div>
-              <span
-                className={`self-start sm:self-auto rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${booking.hasReview
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  : booking.reviewEligibility?.isOpen
-                    ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                    : booking.reviewEligibility?.isOnHold
-                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                      : 'bg-slate-100 text-slate-700 border border-slate-200'
-                  }`}
-              >
-                {booking.hasReview
-                  ? isAr ? 'تم التقييم' : 'Reviewed'
-                  : booking.reviewEligibility?.isOpen
-                    ? isAr ? 'مفتوح الآن' : 'Window Open'
-                    : booking.reviewEligibility?.isOnHold
-                      ? isAr ? 'معلق للمراجعة' : 'On Hold'
-                      : isAr ? 'قريباً' : 'Scheduled'}
-              </span>
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <span
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${booking.hasReview
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : booking.reviewEligibility?.isOpen
+                      ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                      : booking.reviewEligibility?.isOnHold
+                        ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                >
+                  {booking.hasReview
+                    ? isAr ? 'تم التقييم' : 'Reviewed'
+                    : booking.reviewEligibility?.isOpen
+                      ? isAr ? 'مفتوح الآن' : 'Window Open'
+                      : booking.reviewEligibility?.isOnHold
+                        ? isAr ? 'معلق للمراجعة' : 'On Hold'
+                        : isAr ? 'قريباً' : 'Scheduled'}
+                </span>
+                <span className="grid size-8 place-items-center rounded-full border border-border bg-secondary/70 text-primary">
+                  <ChevronDown
+                    size={16}
+                    className={`transition-transform duration-200 ${openSections.review ? 'rotate-180' : ''}`}
+                  />
+                </span>
+              </div>
             </div>
 
+            {openSections.review && (
+            <>
             {reviewSuccess && (
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
                 {reviewSuccess}
@@ -2096,6 +2310,8 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                     : 'After your session concludes and the 24-hour issue/refund period passes with no holds, the review window will open and you will be notified by email.'}
                 </p>
               </div>
+            )}
+            </>
             )}
           </div>
         )}
@@ -2459,9 +2675,29 @@ export default function BookingDetailPage({ params }: BookingDetailPageProps) {
                     {isAr ? 'تأكيد إلغاء الجلسة' : 'Confirm Booking Cancellation'}
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    {isAr
-                      ? `جلسة "${serviceTitle}" مع ${booking.expertName} بتاريخ ${booking.date} الساعة ${booking.time}`
-                      : `"${serviceTitle}" with ${booking.expertName} on ${booking.date} at ${booking.time}`}
+                    {isAr ? (
+                      <>
+                        جلسة &ldquo;{serviceTitle}&rdquo; مع{' '}
+                        <Link
+                          href={`/experts/${booking.expertSlug || booking.expertId}`}
+                          className="font-bold text-primary hover:underline underline-offset-2"
+                        >
+                          {booking.expertName}
+                        </Link>{' '}
+                        بتاريخ {booking.date} الساعة {booking.time}
+                      </>
+                    ) : (
+                      <>
+                        &ldquo;{serviceTitle}&rdquo; with{' '}
+                        <Link
+                          href={`/experts/${booking.expertSlug || booking.expertId}`}
+                          className="font-bold text-primary hover:underline underline-offset-2"
+                        >
+                          {booking.expertName}
+                        </Link>{' '}
+                        on {booking.date} at {booking.time}
+                      </>
+                    )}
                   </p>
                 </div>
 

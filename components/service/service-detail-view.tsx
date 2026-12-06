@@ -45,8 +45,19 @@ export function ServiceDetailView({
     fetch('/api/auth/me')
       .then((res) => res.json())
       .then((json) => {
-        if (json?.user?.expertId) {
-          setViewerExpertId(String(json.user.expertId))
+        const u = json?.user
+        if (!u) return
+        if (u.expertId) {
+          setViewerExpertId(String(u.expertId))
+        }
+        if (u.displayName) {
+          setClientName((prev) => prev || String(u.displayName))
+        }
+        if (u.email) {
+          setClientEmail((prev) => prev || String(u.email))
+        }
+        if (u.phone) {
+          setClientPhone((prev) => prev || String(u.phone))
         }
       })
       .catch(() => {})
@@ -80,7 +91,8 @@ export function ServiceDetailView({
     }
   }, [service])
   const [days, setDays] = useState<DayAvailability[]>([])
-  const [loadingDays, setLoadingDays] = useState(false)
+  const [loadingDays, setLoadingDays] = useState(true)
+  const [hasLoadedDays, setHasLoadedDays] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string>('')
   const [selectedMonth, setSelectedMonth] = useState<string>('all')
 
@@ -120,6 +132,7 @@ export function ServiceDetailView({
 
   const [slots, setSlots] = useState<TimeSlot[]>([])
   const [loadingSlots, setLoadingSlots] = useState(false)
+  const [loadedSlotsDate, setLoadedSlotsDate] = useState<string | null>(null)
   const [selectedTime, setSelectedTime] = useState<string>('')
 
   // Client Details & Payment Method
@@ -209,28 +222,46 @@ export function ServiceDetailView({
 
   // Load calendar days if it's an appointment service
   useEffect(() => {
-    if (!expertId || isEvent) return
+    if (!expertId || isEvent) {
+      if (isEvent) {
+        setLoadingDays(false)
+        setHasLoadedDays(true)
+      }
+      return
+    }
+    let cancelled = false
     setLoadingDays(true)
     const noticeDays = Math.ceil((service.minNoticeHours !== undefined ? Number(service.minNoticeHours) : 24) / 24)
     const dayCount = Math.max(90, noticeDays + 90)
     fetch(`/api/availability?expertId=${expertId}&action=days&count=${dayCount}&duration=${service.durationMinutes || 45}&serviceId=${service._id}`)
       .then((res) => res.json())
       .then((data) => {
+        if (cancelled) return
         if (data.success && Array.isArray(data.days)) {
           setDays(data.days)
           const firstOpen = data.days.find((d: DayAvailability) => d.hasSlots)
           if (firstOpen) setSelectedDate(firstOpen.date)
         }
       })
-      .finally(() => setLoadingDays(false))
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingDays(false)
+          setHasLoadedDays(true)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
   }, [expertId, isEvent, service?.durationMinutes, service?._id, service?.minNoticeHours])
 
   // Load slots when date changes
   useEffect(() => {
     if (!selectedDate || !expertId || isEvent) {
       setSlots([])
+      setLoadedSlotsDate(null)
       return
     }
+    let cancelled = false
     setLoadingSlots(true)
     setSelectedTime('')
     fetch(
@@ -238,13 +269,22 @@ export function ServiceDetailView({
     )
       .then((res) => res.json())
       .then((data) => {
+        if (cancelled) return
         if (data.success && Array.isArray(data.slots)) {
           setSlots(data.slots)
           const firstAvailable = data.slots.find((s: TimeSlot) => s.available)
           if (firstAvailable) setSelectedTime(firstAvailable.time)
         }
       })
-      .finally(() => setLoadingSlots(false))
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingSlots(false)
+          setLoadedSlotsDate(selectedDate)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
   }, [selectedDate, expertId, isEvent, service?.durationMinutes, service?.breakAfterMinutes, service?._id])
 
   const handleShare = () => {
@@ -1311,10 +1351,20 @@ export function ServiceDetailView({
                               </button>
                             </div>
                           </div>
-                          {loadingDays ? (
-                            <p className="text-xs text-white/60">
-                              {isAr ? 'جاري فحص المواعيد...' : 'Loading available dates...'}
-                            </p>
+                          {loadingDays || !hasLoadedDays ? (
+                            <div className="space-y-2">
+                              <div className="flex gap-2 overflow-hidden pb-1">
+                                {[0, 1, 2, 3, 4].map((i) => (
+                                  <div
+                                    key={i}
+                                    className="h-[72px] min-w-[68px] shrink-0 rounded-2xl bg-white/10 animate-pulse"
+                                  />
+                                ))}
+                              </div>
+                              <p className="text-xs text-white/60">
+                                {isAr ? 'جاري فحص المواعيد...' : 'Loading available dates...'}
+                              </p>
+                            </div>
                           ) : days.length === 0 ? (
                             <p className="text-xs text-white/60">
                               {isAr ? 'لا توجد مواعيد متاحة لهذه المدة.' : 'No available dates found for this duration.'}
@@ -1388,10 +1438,20 @@ export function ServiceDetailView({
                             <label className="block text-xs font-bold uppercase tracking-wider text-accent mb-2">
                               {isAr ? `٢. اختر التوقيت (${formatDateLabel(selectedDate)})` : `2. Select Time Slot (${formatDateLabel(selectedDate)})`}
                             </label>
-                            {loadingSlots ? (
-                              <p className="text-xs text-white/60">
-                                {isAr ? 'جاري تحميل المواعيد...' : 'Loading available slots...'}
-                              </p>
+                            {loadingSlots || loadedSlotsDate !== selectedDate ? (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                                    <div
+                                      key={i}
+                                      className="h-9 rounded-xl bg-white/10 animate-pulse"
+                                    />
+                                  ))}
+                                </div>
+                                <p className="text-xs text-white/60">
+                                  {isAr ? 'جاري تحميل المواعيد...' : 'Loading available slots...'}
+                                </p>
+                              </div>
                             ) : slots.length === 0 ? (
                               <p className="text-xs text-rose-300">
                                 {isAr ? 'لا توجد مواعيد شاغرة في هذا اليوم.' : 'No open slots on this day.'}

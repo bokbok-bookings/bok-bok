@@ -14,7 +14,8 @@ export async function GET() {
     success: true,
     user: {
       ...session,
-      phone: fullUser?.phone,
+      displayName: fullUser?.displayName || session.displayName,
+      phone: fullUser?.phone || fullUser?.whatsapp || '',
       status: fullUser?.status,
       emailVerified: fullUser?.emailVerified,
     },

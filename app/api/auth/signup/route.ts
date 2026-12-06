@@ -152,7 +152,7 @@ export async function POST(request: Request) {
       accountType: role === 'expert' ? accountType : undefined,
       role,
       expertId,
-      status: 'active',
+      status: 'pending',
       emailVerified: false,
       emailVerificationToken: verificationToken,
       emailVerificationExpiresAt: verificationExpires,

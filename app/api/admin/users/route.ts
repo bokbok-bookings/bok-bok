@@ -82,6 +82,7 @@ export async function POST(request: Request) {
       role: role || 'admin',
       phone: phone || '',
       status: 'active',
+      emailVerified: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     })
@@ -112,7 +113,7 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json()
-    const { userId, displayName, email, role, status, phone, password } = body
+    const { userId, displayName, email, role, status, phone, password, emailVerified } = body
 
     if (!userId) {
       return NextResponse.json({ success: false, error: 'User ID is required' }, { status: 400 })
@@ -129,11 +130,24 @@ export async function PATCH(request: Request) {
     const updateDoc: any = {
       updatedAt: new Date(),
     }
+    const unsetDoc: Record<string, ''> = {}
 
     if (displayName !== undefined) updateDoc.displayName = String(displayName).trim()
     if (phone !== undefined) updateDoc.phone = String(phone).trim()
     if (role && ['admin', 'expert', 'client'].includes(role)) updateDoc.role = role
     if (status && ['active', 'pending', 'disabled'].includes(status)) updateDoc.status = status
+
+    if (typeof emailVerified === 'boolean') {
+      updateDoc.emailVerified = emailVerified
+      if (emailVerified) {
+        unsetDoc.emailVerificationToken = ''
+        unsetDoc.emailVerificationExpiresAt = ''
+        // If admin manually verifies a pending user without explicitly overriding status, activate them
+        if (!status && existing.status === 'pending') {
+          updateDoc.status = 'active'
+        }
+      }
+    }
 
     if (email) {
       const cleanEmail = String(email).trim().toLowerCase()
@@ -154,7 +168,13 @@ export async function PATCH(request: Request) {
       updateDoc.passwordHash = await bcrypt.hash(String(password).trim(), salt)
     }
 
-    await usersCol.updateOne({ _id: userObjId }, { $set: updateDoc })
+    await usersCol.updateOne(
+      { _id: userObjId },
+      {
+        $set: updateDoc,
+        ...(Object.keys(unsetDoc).length > 0 ? { $unset: unsetDoc } : {}),
+      }
+    )
 
     return NextResponse.json({
       success: true,
@@ -182,7 +202,7 @@ export async function DELETE(request: Request) {
       try {
         const body = await request.json()
         userId = body.userId || body.id
-      } catch {}
+      } catch { }
     }
 
     if (!userId) {

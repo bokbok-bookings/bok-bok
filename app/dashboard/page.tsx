@@ -1,5 +1,6 @@
 import React from 'react'
 import Link from 'next/link'
+import { cookies, headers } from 'next/headers'
 import { ObjectId } from 'mongodb'
 import { verifySession } from '@/lib/auth/dal'
 import {
@@ -26,6 +27,32 @@ function getSafeHttpsUrl(value?: string): string {
 
 export default async function DashboardPage() {
   const session = await verifySession()
+  const [headerStore, cookieStore] = await Promise.all([headers(), cookies()])
+  const isAr = headerStore.get('x-bok-lang') === 'ar' || cookieStore.get('bok_lang')?.value === 'ar'
+  const L = (en: string, ar: string) => (isAr ? ar : en)
+  const href = (path: string) => (isAr ? `/ar${path}` : path)
+  const currencyLabel = (cur?: string) => {
+    const c = cur || 'EGP'
+    return isAr && c === 'EGP' ? 'ج.م' : c
+  }
+  const statusLabel = (status: string) => {
+    if (!isAr) {
+      if (status === 'awaiting_payment') return 'Awaiting Payment'
+      if (status === 'awaiting_verification') return 'Awaiting Verification'
+      if (status === 'confirmed') return 'Confirmed'
+      if (status === 'completed') return 'Completed'
+      if (status === 'cancelled') return 'Cancelled'
+      if (status === 'pending') return 'Pending'
+      return status
+    }
+    if (status === 'awaiting_payment') return 'بانتظار الدفع'
+    if (status === 'awaiting_verification') return 'بانتظار التحقق'
+    if (status === 'confirmed') return 'مؤكد'
+    if (status === 'completed') return 'مكتمل'
+    if (status === 'cancelled') return 'ملغي'
+    if (status === 'pending') return 'قيد الانتظار'
+    return status
+  }
 
   let expertObjId: ObjectId | null = null
   if (session.expertId) {
@@ -48,15 +75,20 @@ export default async function DashboardPage() {
   if (!expertObjId) {
     return (
       <div className="rounded-3xl border border-[#E2E8F0] bg-white p-10 text-center">
-        <h2 className="text-xl font-bold text-[#14243b]">No expert profile linked</h2>
+        <h2 className="text-xl font-bold text-[#14243b]">
+          {L('No expert profile linked', 'لا يوجد ملف خبير مرتبط')}
+        </h2>
         <p className="mt-2 text-xs text-[#637084]">
-          This user account is not currently linked with an expert record.
+          {L(
+            'This user account is not currently linked with an expert record.',
+            'هذا الحساب غير مرتبط حالياً بملف خبير.'
+          )}
         </p>
         <Link
-          href="/onboarding"
+          href={href('/onboarding')}
           className="mt-6 inline-block rounded-full bg-accent px-6 py-2.5 text-xs font-bold text-primary hover:bg-accent-hover transition shadow-sm"
         >
-          Complete Onboarding
+          {L('Complete Onboarding', 'إكمال التسجيل')}
         </Link>
       </div>
     )
@@ -126,6 +158,7 @@ export default async function DashboardPage() {
 
   const avatarImage = expertDoc?.avatarUrl || expertDoc?.image || ''
   const displayName = expertDoc?.name || session.displayName
+  const arrow = isAr ? '←' : '→'
 
   return (
     <div className="space-y-8">
@@ -143,11 +176,11 @@ export default async function DashboardPage() {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
-                Welcome Back
+                {L('Welcome Back', 'أهلاً بعودتك')}
               </span>
               {expertDoc?.featuredHome && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 text-[9px] font-black text-amber-900 tracking-wider">
-                  FEATURED ON HOME
+                  {L('FEATURED ON HOME', 'مميز في الرئيسية')}
                 </span>
               )}
             </div>
@@ -155,24 +188,24 @@ export default async function DashboardPage() {
               {displayName}
             </h1>
             <p className="text-xs text-[#637084] mt-0.5">
-              Today is{' '}
-              {now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}.
+              {L('Today is', 'اليوم هو')}{' '}
+              {now.toLocaleDateString(isAr ? 'ar-EG' : 'en-US', { weekday: 'long', month: 'short', day: 'numeric' })}.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <Link
-            href="/dashboard/services"
+            href={href('/dashboard/services')}
             className="rounded-full border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-bold text-[#14243b] hover:border-[#14243b]"
           >
-            Services ({activeServicesCount})
+            {L('Services', 'الخدمات')} ({activeServicesCount})
           </Link>
           <Link
-            href="/dashboard/availability"
+            href={href('/dashboard/availability')}
             className="rounded-full bg-accent px-5 py-2 text-xs font-bold text-primary transition hover:bg-accent-hover shadow-sm"
           >
-            Edit Schedule
+            {L('Edit Schedule', 'تعديل الجدول')}
           </Link>
         </div>
       </div>
@@ -182,20 +215,26 @@ export default async function DashboardPage() {
         <div className="rounded-3xl border border-accent/50 bg-secondary/60 p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
           <div>
             <span className="inline-block rounded-full bg-accent/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary">
-              Action Needed
+              {L('Action Needed', 'إجراء مطلوب')}
             </span>
             <h2 className="mt-1.5 text-lg font-bold text-primary">
-              Add your first service to start receiving bookings
+              {L(
+                'Add your first service to start receiving bookings',
+                'أضف خدمتك الأولى لتبدأ في استقبال الحجوزات'
+              )}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Your account currently has no active consultation, webinar, or workshop. Create your first service offering so clients can book with you.
+              {L(
+                'Your account currently has no active consultation, webinar, or workshop. Create your first service offering so clients can book with you.',
+                'لا يحتوي حسابك حالياً على أي استشارة أو ندوة أو ورشة عمل نشطة. أنشئ خدمتك الأولى ليتمكن العملاء من الحجز معك.'
+              )}
             </p>
           </div>
           <Link
-            href="/dashboard/services?new=1"
+            href={href('/dashboard/services?new=1')}
             className="shrink-0 inline-flex items-center justify-center rounded-full bg-accent hover:bg-accent-hover px-6 py-3 text-xs font-bold text-primary shadow-sm transition"
           >
-            + Add Your First Service
+            {L('+ Add Your First Service', '+ أضف خدمتك الأولى')}
           </Link>
         </div>
       )}
@@ -206,42 +245,48 @@ export default async function DashboardPage() {
       {/* Sales & Net Profit Summary Row */}
       <div className="grid gap-4 sm:grid-cols-3">
         <Link
-          href="/dashboard/analytics"
+          href={href('/dashboard/analytics')}
           className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-2xs hover:border-[#14243b] transition"
         >
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
-            Total Gross Sales
+            {L('Total Gross Sales', 'إجمالي المبيعات')}
           </span>
           <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#14243b]">
-            {totalGrossSalesEGP.toLocaleString('en-US')} EGP
+            {totalGrossSalesEGP.toLocaleString('en-US')} {currencyLabel('EGP')}
           </p>
-          <p className="mt-1 text-xs text-[#637084]">Realized paid bookings →</p>
+          <p className="mt-1 text-xs text-[#637084]">
+            {L('Realized paid bookings', 'الحجوزات المدفوعة المحققة')} {arrow}
+          </p>
         </Link>
 
         <Link
-          href="/dashboard/analytics"
+          href={href('/dashboard/analytics')}
           className="rounded-3xl bg-[#14243b] p-5 text-white shadow-sm hover:bg-[#1c314f] transition"
         >
           <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
-            Your Net Profit
+            {L('Your Net Profit', 'صافي أرباحك')}
           </span>
           <p className="mt-2 text-2xl sm:text-3xl font-bold text-white">
-            {totalExpertNetProfitEGP.toLocaleString('en-US')} EGP
+            {totalExpertNetProfitEGP.toLocaleString('en-US')} {currencyLabel('EGP')}
           </p>
-          <p className="mt-1 text-xs text-white/75">After platform commission & refunds →</p>
+          <p className="mt-1 text-xs text-white/75">
+            {L('After platform commission & refunds', 'بعد عمولة المنصة والمبالغ المستردة')} {arrow}
+          </p>
         </Link>
 
         <Link
-          href="/dashboard/analytics"
+          href={href('/dashboard/analytics')}
           className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-2xs hover:border-[#14243b] transition"
         >
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
-            Saved via Your Referral Link
+            {L('Saved via Your Referral Link', 'التوفير عبر رابط الإحالة')}
           </span>
           <p className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-700">
-            {totalReferralSavedEGP.toLocaleString('en-US')} EGP
+            {totalReferralSavedEGP.toLocaleString('en-US')} {currencyLabel('EGP')}
           </p>
-          <p className="mt-1 text-xs text-[#637084]">View full sales & service report →</p>
+          <p className="mt-1 text-xs text-[#637084]">
+            {L('View full sales & service report', 'عرض تقرير المبيعات والخدمات الكامل')} {arrow}
+          </p>
         </Link>
       </div>
 
@@ -249,34 +294,42 @@ export default async function DashboardPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-3xl bg-[#14243b] p-6 text-white shadow-sm">
           <span className="text-[10px] font-black uppercase tracking-wider text-white/50">
-            Pending Actions
+            {L('Pending Actions', 'إجراءات معلقة')}
           </span>
           <p className="mt-3 text-4xl font-bold">{pendingVerifications}</p>
-          <p className="mt-1 text-xs text-white/70">Receipts awaiting verification</p>
+          <p className="mt-1 text-xs text-white/70">
+            {L('Receipts awaiting verification', 'إيصالات بانتظار التحقق')}
+          </p>
         </div>
 
         <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
-            Today&apos;s Sessions
+            {L("Today's Sessions", 'جلسات اليوم')}
           </span>
           <p className="mt-3 text-4xl font-bold text-[#14243b]">{todayBookings.length}</p>
-          <p className="mt-1 text-xs text-[#637084]">Appointments for today</p>
+          <p className="mt-1 text-xs text-[#637084]">
+            {L('Appointments for today', 'مواعيد اليوم')}
+          </p>
         </div>
 
         <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
-            Confirmed Sessions
+            {L('Confirmed Sessions', 'الجلسات المؤكدة')}
           </span>
           <p className="mt-3 text-4xl font-bold text-[#14243b]">{confirmedTotal}</p>
-          <p className="mt-1 text-xs text-[#637084]">Completed or upcoming</p>
+          <p className="mt-1 text-xs text-[#637084]">
+            {L('Completed or upcoming', 'المكتملة أو القادمة')}
+          </p>
         </div>
 
         <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#8b94a1]">
-            Active Offerings
+            {L('Active Offerings', 'الخدمات النشطة')}
           </span>
           <p className="mt-3 text-4xl font-bold text-[#14243b]">{activeServicesCount}</p>
-          <p className="mt-1 text-xs text-[#637084]">Published consultation types</p>
+          <p className="mt-1 text-xs text-[#637084]">
+            {L('Published consultation types', 'الخدمات المنشورة والمتاحة')}
+          </p>
         </div>
       </div>
 
@@ -286,14 +339,16 @@ export default async function DashboardPage() {
         <div className="lg:col-span-2 rounded-3xl border border-[#E2E8F0] bg-white p-6 sm:p-7 shadow-sm">
           <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
             <div>
-              <h2 className="text-base font-bold text-[#14243b]">Today&apos;s Booked Slots</h2>
+              <h2 className="text-base font-bold text-[#14243b]">
+                {L("Today's Booked Slots", 'مواعيد اليوم المحجوزة')}
+              </h2>
               <p className="text-xs text-[#8b94a1] mt-0.5">{todayDateStr}</p>
             </div>
             <Link
-              href="/dashboard/bookings"
+              href={href('/dashboard/bookings')}
               className="text-xs font-bold text-primary hover:underline"
             >
-              View all bookings →
+              {L('View all bookings', 'عرض جميع الحجوزات')} {arrow}
             </Link>
           </div>
 
@@ -301,9 +356,11 @@ export default async function DashboardPage() {
             {todayBookings.length === 0 ? (
               <div className="py-10 text-center">
                 <p className="text-xs font-bold text-[#637084]">
-                  No appointments scheduled for today.
+                  {L('No appointments scheduled for today.', 'لا توجد مواعيد مجدولة لليوم.')}
                 </p>
-                <p className="text-[11px] text-[#8b94a1] mt-0.5">Your schedule is clear.</p>
+                <p className="text-[11px] text-[#8b94a1] mt-0.5">
+                  {L('Your schedule is clear.', 'جدولك فارغ اليوم.')}
+                </p>
               </div>
             ) : (
               todayBookings.map((b) => {
@@ -334,18 +391,18 @@ export default async function DashboardPage() {
                       <span className="text-sm font-black text-[#14243b]">{b.time}</span>
                       <p className="text-xs font-bold text-[#14243b] mt-0.5">{b.clientName}</p>
                       <p className="text-[11px] text-[#637084]">
-                        {b.serviceTitle?.en || 'Consultation'}
+                        {(isAr ? b.serviceTitle?.ar || b.serviceTitle?.en : b.serviceTitle?.en || b.serviceTitle?.ar) || L('Consultation', 'استشارة')}
                       </p>
                     </div>
-                    <div className="text-right space-y-1.5">
+                    <div className="text-end space-y-1.5">
                       <div>
                         <span
                           className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${b.status === 'confirmed'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
                             }`}
                         >
-                          {b.status}
+                          {statusLabel(b.status)}
                         </span>
                       </div>
                       {isMeetUnlocked ? (
@@ -356,18 +413,18 @@ export default async function DashboardPage() {
                             rel="noopener noreferrer"
                             className="inline-block rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
                           >
-                            Join Meet ↗
+                            {L('Join Meet ↗', 'انضمام للاجتماع ↗')}
                           </a>
                         </div>
                       ) : b.status === 'confirmed' && !isSessionEnded ? (
                         <div>
                           <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-900">
-                            Meet link unlocks 15m before session
+                            {L('Meet link unlocks 15m before session', 'يُفتح رابط الاجتماع قبل الجلسة بـ 15 دقيقة')}
                           </span>
                         </div>
                       ) : null}
                       <p className="text-xs font-bold text-[#14243b]">
-                        {b.amount ? `${b.amount} ${b.currency || 'EGP'}` : ''}
+                        {b.amount ? `${b.amount} ${currencyLabel(b.currency)}` : ''}
                       </p>
                     </div>
                   </div>
@@ -380,37 +437,56 @@ export default async function DashboardPage() {
         {/* Quick Tools */}
         <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 sm:p-7 shadow-sm flex flex-col justify-between">
           <div>
-            <h2 className="text-base font-bold text-[#14243b]">Quick Management</h2>
-            <p className="text-xs text-[#8b94a1] mt-0.5">Shortcuts for your day-to-day</p>
+            <h2 className="text-base font-bold text-[#14243b]">
+              {L('Quick Management', 'إدارة سريعة')}
+            </h2>
+            <p className="text-xs text-[#8b94a1] mt-0.5">
+              {L('Shortcuts for your day-to-day', 'اختصارات لأعمالك اليومية')}
+            </p>
 
             <div className="mt-5 space-y-2.5">
               <Link
-                href="/dashboard/services"
+                href={href('/dashboard/services')}
                 className="block rounded-2xl border border-[#E2E8F0] p-3.5 hover:border-[#14243b] transition"
               >
-                <p className="text-xs font-bold text-[#14243b]">Add or Edit Services</p>
+                <p className="text-xs font-bold text-[#14243b]">
+                  {L('Add or Edit Services', 'إضافة أو تعديل الخدمات')}
+                </p>
                 <p className="text-[11px] text-[#637084] mt-0.5">
-                  Update session prices, durations, and descriptions.
+                  {L(
+                    'Update session prices, durations, and descriptions.',
+                    'تحديث أسعار الجلسات ومدتها وتفاصيلها.'
+                  )}
                 </p>
               </Link>
 
               <Link
-                href="/dashboard/availability"
+                href={href('/dashboard/availability')}
                 className="block rounded-2xl border border-[#E2E8F0] p-3.5 hover:border-[#14243b] transition"
               >
-                <p className="text-xs font-bold text-[#14243b]">Adjust Working Hours</p>
+                <p className="text-xs font-bold text-[#14243b]">
+                  {L('Adjust Working Hours', 'تعديل ساعات العمل')}
+                </p>
                 <p className="text-[11px] text-[#637084] mt-0.5">
-                  Enable/disable days, set custom shifts and lunch breaks.
+                  {L(
+                    'Enable/disable days, set custom shifts and lunch breaks.',
+                    'تفعيل أو تعطيل الأيام وتحديد فترات العمل والراحة.'
+                  )}
                 </p>
               </Link>
 
               <Link
-                href="/dashboard/profile"
+                href={href('/dashboard/profile')}
                 className="block rounded-2xl border border-[#E2E8F0] p-3.5 hover:border-[#14243b] transition"
               >
-                <p className="text-xs font-bold text-[#14243b]">Info</p>
+                <p className="text-xs font-bold text-[#14243b]">
+                  {L('Info', 'المعلومات والإعدادات')}
+                </p>
                 <p className="text-[11px] text-[#637084] mt-0.5">
-                  Manage your account info, payout methods, certificates, and verification details.
+                  {L(
+                    'Manage your account info, payout methods, certificates, and verification details.',
+                    'إدارة بيانات حسابك وطرق استلام الأرباح والشهادات وبيانات التوثيق.'
+                  )}
                 </p>
               </Link>
             </div>
@@ -419,11 +495,11 @@ export default async function DashboardPage() {
           {expertDoc?.slug && (
             <div className="mt-6 pt-4 border-t border-[#E2E8F0]">
               <Link
-                href={`/experts/${expertDoc.slug}`}
+                href={href(`/experts/${expertDoc.slug}`)}
                 target="_blank"
                 className="w-full inline-flex items-center justify-center rounded-full bg-[#F8FAFC] border border-[#E2E8F0] py-2.5 text-xs font-bold text-[#14243b] hover:bg-white hover:border-[#14243b] transition"
               >
-                Open Live Booking Page ↗
+                {L('Open Live Booking Page ↗', 'فتح صفحة الحجز العامة ↗')}
               </Link>
             </div>
           )}
@@ -434,31 +510,37 @@ export default async function DashboardPage() {
       <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 sm:p-7 shadow-sm">
         <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
           <div>
-            <h2 className="text-base font-bold text-[#14243b]">Recent Bookings</h2>
-            <p className="text-xs text-[#8b94a1] mt-0.5">Latest client appointment submissions</p>
+            <h2 className="text-base font-bold text-[#14243b]">
+              {L('Recent Bookings', 'أحدث الحجوزات')}
+            </h2>
+            <p className="text-xs text-[#8b94a1] mt-0.5">
+              {L('Latest client appointment submissions', 'آخر طلبات حجز المواعيد من العملاء')}
+            </p>
           </div>
           <Link
-            href="/dashboard/bookings"
+            href={href('/dashboard/bookings')}
             className="text-xs font-bold text-primary hover:underline"
           >
-            Manage all ({allTotal}) →
+            {L('Manage all', 'إدارة الكل')} ({allTotal}) {arrow}
           </Link>
         </div>
 
         <div className="mt-4 overflow-x-auto">
           {recentBookings.length === 0 ? (
-            <p className="py-8 text-center text-xs text-[#8b94a1]">No bookings registered yet.</p>
+            <p className="py-8 text-center text-xs text-[#8b94a1]">
+              {L('No bookings registered yet.', 'لا توجد حجوزات مسجلة حتى الآن.')}
+            </p>
           ) : (
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b border-[#F1F5F9] text-[#8b94a1]">
-                  <th className="pb-3 font-semibold">Ref</th>
-                  <th className="pb-3 font-semibold">Client</th>
-                  <th className="pb-3 font-semibold">Date & Time</th>
-                  <th className="pb-3 font-semibold">Service</th>
-                  <th className="pb-3 font-semibold">Price</th>
-                  <th className="pb-3 font-semibold">Status</th>
-                  <th className="pb-3 font-semibold">Google Meet</th>
+                  <th className="pb-3 font-semibold text-start">{L('Ref', 'المرجع')}</th>
+                  <th className="pb-3 font-semibold text-start">{L('Client', 'العميل')}</th>
+                  <th className="pb-3 font-semibold text-start">{L('Date & Time', 'التاريخ والوقت')}</th>
+                  <th className="pb-3 font-semibold text-start">{L('Service', 'الخدمة')}</th>
+                  <th className="pb-3 font-semibold text-start">{L('Price', 'السعر')}</th>
+                  <th className="pb-3 font-semibold text-start">{L('Status', 'الحالة')}</th>
+                  <th className="pb-3 font-semibold text-start">{L('Google Meet', 'جوجل ميت')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
@@ -490,32 +572,26 @@ export default async function DashboardPage() {
                         <p className="font-bold text-[#14243b]">{b.clientName}</p>
                       </td>
                       <td className="py-3 font-medium text-[#637084]">
-                        {b.date} at {b.time}
+                        {b.date} {L('at', 'الساعة')} {b.time}
                       </td>
                       <td className="py-3 font-medium text-[#14243b]">
-                        {b.serviceTitle?.en || 'General Session'}
+                        {(isAr ? b.serviceTitle?.ar || b.serviceTitle?.en : b.serviceTitle?.en || b.serviceTitle?.ar) || L('General Session', 'جلسة عامة')}
                       </td>
                       <td className="py-3 font-bold text-[#14243b]">
-                        {b.amount ? `${b.amount} ${b.currency || 'EGP'}` : '—'}
+                        {b.amount ? `${b.amount} ${currencyLabel(b.currency)}` : '—'}
                       </td>
                       <td className="py-3">
                         <span
                           className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${b.status === 'confirmed'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : b.status === 'awaiting_payment'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : b.status === 'awaiting_payment'
+                              ? 'bg-amber-100 text-amber-800'
+                              : b.status === 'awaiting_verification'
                                 ? 'bg-amber-100 text-amber-800'
-                                : b.status === 'awaiting_verification'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-neutral-100 text-neutral-700'
+                                : 'bg-neutral-100 text-neutral-700'
                             }`}
                         >
-                          {b.status === 'awaiting_payment'
-                            ? 'Awaiting Payment'
-                            : b.status === 'awaiting_verification'
-                              ? 'Awaiting Verification'
-                              : b.status === 'confirmed'
-                                ? 'Confirmed'
-                                : b.status}
+                          {statusLabel(b.status)}
                         </span>
                       </td>
                       <td className="py-3">
@@ -526,11 +602,11 @@ export default async function DashboardPage() {
                             rel="noopener noreferrer"
                             className="inline-block rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
                           >
-                            Join Meet ↗
+                            {L('Join Meet ↗', 'انضمام للاجتماع ↗')}
                           </a>
                         ) : b.status === 'confirmed' && !isSessionEnded ? (
                           <span className="text-[10px] font-semibold text-amber-800">
-                            Unlocks 15m before session
+                            {L('Meeting link unlocks 15m before session', 'يُفتح رابط الاجتماع قبل الجلسة بـ 15 دقيقة')}
                           </span>
                         ) : (
                           <span className="text-[11px] text-[#8b94a1]">—</span>

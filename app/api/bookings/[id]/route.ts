@@ -213,6 +213,7 @@ export async function GET(request: Request, context: RouteContext) {
         serviceTitle: booking.serviceTitle,
         serviceImage: serviceDoc?.thumbnailUrl || null,
         expertId: booking.expertId.toString(),
+        expertSlug: expertDoc?.slug || booking.expertSlug || '',
         expertName,
         expertRole: expertDoc?.role,
         expertImage: expertDoc?.image || expertDoc?.avatarUrl,

@@ -1061,6 +1061,21 @@ export async function PATCH(request: Request) {
         if (updates.date) updateDoc.date = updates.date
         if (updates.time) updateDoc.time = updates.time
         if (updates.durationMinutes !== undefined) updateDoc.durationMinutes = Number(updates.durationMinutes) || 30
+
+        // Recompute sessionStartAt / sessionEndAt whenever admin changes date, time, or duration
+        if (updates.date || updates.time || updates.durationMinutes !== undefined) {
+          const effectiveDate = String(updateDoc.date ?? existing.date)
+          const effectiveTime = String(updateDoc.time ?? existing.time)
+          const effectiveDuration = Number(updateDoc.durationMinutes ?? existing.durationMinutes ?? 45)
+          const bounds = computeSessionBounds(
+            effectiveDate,
+            effectiveTime,
+            effectiveDuration,
+            existing.timezone || 'Africa/Cairo',
+          )
+          updateDoc.sessionStartAt = bounds.sessionStartAt
+          updateDoc.sessionEndAt = bounds.sessionEndAt
+        }
         if (updates.amount !== undefined) updateDoc.amount = Number(updates.amount) || 0
         if (updates.currency) updateDoc.currency = updates.currency
         if (updates.status) {
