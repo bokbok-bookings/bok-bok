@@ -131,6 +131,70 @@ export interface UserDoc {
   lastLoginAt?: Date
   isDeleted?: boolean
   deletedAt?: Date
+  notificationPreferences?: UserNotificationPreferences
+}
+
+export interface UserNotificationPreferences {
+  pushEnabled: boolean
+  bookingNotifications: boolean
+  consultationReminders: boolean
+  preferredLanguage?: 'en' | 'ar'
+  updatedAt?: Date
+}
+
+export interface PushDeviceInfo {
+  userAgent: string
+  browser: string
+  os: string
+  deviceType: 'mobile' | 'tablet' | 'desktop'
+  label: string
+}
+
+export interface PushSubscriptionDoc {
+  _id?: ObjectId
+  userId: ObjectId
+  role: UserRole
+  endpoint: string
+  keys: {
+    p256dh: string
+    auth: string
+  }
+  device: PushDeviceInfo
+  language?: 'en' | 'ar'
+  isActive: boolean
+  lastUsedAt?: Date
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type NotificationEventType =
+  | 'BOOKING_CREATED'
+  | 'NEW_BOOKING'
+  | 'BOOKING_CONFIRMED'
+  | 'RESCHEDULE_PROPOSED'
+  | 'RESCHEDULE_ACCEPTED'
+  | 'BOOKING_RESCHEDULED'
+  | 'BOOKING_CANCELLED'
+  | 'BOOKING_UPDATED'
+  | 'CONSULTATION_REMINDER'
+  | 'TEST_NOTIFICATION'
+  | 'ADMIN_BROADCAST'
+
+export interface NotificationLogDoc {
+  _id?: ObjectId
+  userId: ObjectId
+  bookingId?: ObjectId
+  type: NotificationEventType
+  channel: 'push' | 'email'
+  dedupeKey?: string
+  title: string
+  body: string
+  url: string
+  status: 'sent' | 'skipped' | 'failed'
+  deliveredCount: number
+  failedCount: number
+  reason?: string
+  createdAt: Date
 }
 
 export type ExpertStatus =
@@ -837,6 +901,16 @@ export async function getComplaintsCollection(): Promise<Collection<ComplaintDoc
   return db.collection<ComplaintDoc>('complaints')
 }
 
+export async function getPushSubscriptionsCollection(): Promise<Collection<PushSubscriptionDoc>> {
+  const db = await getDb()
+  return db.collection<PushSubscriptionDoc>('push_subscriptions')
+}
+
+export async function getNotificationLogsCollection(): Promise<Collection<NotificationLogDoc>> {
+  const db = await getDb()
+  return db.collection<NotificationLogDoc>('notification_logs')
+}
+
 const globalForDbIndexes = globalThis as unknown as {
   _ensureDbIndexesPromise?: Promise<void>
 }
@@ -931,6 +1005,11 @@ export async function ensureDbIndexes(): Promise<void> {
         // Tags indexes
         safeCreateIndex(db.collection('tags'), { slug: 1 }, { unique: true }),
         safeCreateIndex(db.collection('tags'), { isActive: 1 }),
+        // Push subscriptions & notification logs indexes
+        safeCreateIndex(db.collection('push_subscriptions'), { endpoint: 1 }, { unique: true }),
+        safeCreateIndex(db.collection('push_subscriptions'), { userId: 1, isActive: 1 }),
+        safeCreateIndex(db.collection('notification_logs'), { userId: 1, createdAt: -1 }),
+        safeCreateIndex(db.collection('notification_logs'), { dedupeKey: 1 }, { sparse: true }),
       ])
     } catch (err) {
       globalForDbIndexes._ensureDbIndexesPromise = undefined

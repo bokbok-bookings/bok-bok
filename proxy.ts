@@ -55,11 +55,12 @@ function applyReferralAttributionCookie(
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
 
-  // Ignore static assets, internal files, api routes, and files with extensions
+  // Ignore static assets, internal files, api routes, offline fallback, and files with extensions
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||
     pathname.startsWith('/fonts') ||
+    pathname === '/offline' ||
     pathname.includes('.')
   ) {
     return NextResponse.next()

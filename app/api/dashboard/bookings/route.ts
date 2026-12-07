@@ -20,6 +20,11 @@ import {
   getCurrentDateInTimezone,
 } from '@/lib/email/scheduler'
 import { sendTransactionalEmail } from '@/lib/email/mailer'
+import {
+  notifyBookingConfirmed,
+  notifyBookingUpdate,
+  notifyBookingCancelled,
+} from '@/lib/notifications/templates'
 import { getBookingRoleLinks } from '@/lib/booking/access'
 import {
   renderBookingConfirmationEmail,
@@ -711,7 +716,22 @@ export async function PATCH(request: Request) {
 
         // Dispatch initial confirmation emails concurrently with timeout guard
         await Promise.race([
-          Promise.allSettled(emailPromises),
+          Promise.allSettled([
+            ...emailPromises,
+            notifyBookingConfirmed({
+              bookingId: existing._id!,
+              reference: existing.reference,
+              clientId: existing.clientId,
+              clientEmail: existing.clientEmail,
+              clientName: existing.clientName,
+              expertId: existing.expertId,
+              expertName,
+              serviceTitleEn: existing.serviceTitle?.en || serviceTitle,
+              serviceTitleAr: existing.serviceTitle?.ar,
+              date: existing.date,
+              time: existing.time,
+            }).catch((err) => console.error('[Dashboard Approve] Push notification failed:', err)),
+          ]),
           new Promise((resolve) => setTimeout(resolve, 8000)),
         ])
 
@@ -878,6 +898,29 @@ export async function PATCH(request: Request) {
               text: expertEmailData.text,
             })
           }
+
+          if (existing._id) {
+            await notifyBookingUpdate({
+              bookingId: existing._id,
+              reference: existing.reference,
+              clientId: existing.clientId,
+              clientEmail: existing.clientEmail,
+              clientName: existing.clientName,
+              expertId: existing.expertId,
+              expertName,
+              serviceTitleEn: existing.serviceTitle?.en || serviceTitle,
+              serviceTitleAr: existing.serviceTitle?.ar,
+              date: existing.date,
+              time: existing.time,
+              updateKey: `meet_link_${Date.now()}`,
+              titleEn: 'Meeting Link Updated',
+              bodyEn: `Your Google Meet link for "${serviceTitle}" on ${existing.date} is ready.`,
+              titleAr: 'تم تحديث رابط الجلسة',
+              bodyAr: `رابط Google Meet لجلستك يوم ${existing.date} جاهز الآن.`,
+              notifyClient: true,
+              notifyExpert: true,
+            }).catch((err) => console.error('[Meet Link Update] Push notification failed:', err))
+          }
         } catch (emailErr) {
           console.error('[Email Notification] Failed to send meet link update email:', emailErr)
         }
@@ -1042,6 +1085,23 @@ export async function PATCH(request: Request) {
         } catch (calErr: any) {
           console.error('[Google Calendar] Failed to delete event on cancel:', calErr?.message)
         }
+      }
+
+      if (existing._id) {
+        await notifyBookingCancelled({
+          bookingId: existing._id,
+          reference: existing.reference,
+          clientId: existing.clientId,
+          clientEmail: existing.clientEmail,
+          clientName: existing.clientName,
+          expertId: existing.expertId,
+          expertName,
+          serviceTitleEn: existing.serviceTitle?.en || serviceTitle,
+          serviceTitleAr: existing.serviceTitle?.ar,
+          date: existing.date,
+          time: existing.time,
+          cancelledByRole: auth.session.role === 'admin' ? 'admin' : 'expert',
+        }).catch((err) => console.error('[Dashboard Cancel] Push notification failed:', err))
       }
     } else if (action === 'edit') {
       if (auth.session.role !== 'admin') {

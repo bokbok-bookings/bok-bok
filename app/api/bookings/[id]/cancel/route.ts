@@ -15,6 +15,7 @@ import {
   getAppBaseUrl,
 } from '@/lib/email/scheduler'
 import { sendTransactionalEmail } from '@/lib/email/mailer'
+import { notifyBookingCancelled } from '@/lib/notifications/templates'
 import {
   renderBookingCancelledEmail,
   renderAdminRefundRequestEmail,
@@ -309,6 +310,25 @@ export async function POST(request: Request, context: RouteContext) {
             html: expEmail.html,
             text: expEmail.text,
           }),
+        )
+      }
+
+      if (booking._id) {
+        emailTasks.push(
+          notifyBookingCancelled({
+            bookingId: booking._id,
+            reference: booking.reference,
+            clientId: booking.clientId,
+            clientEmail: booking.clientEmail,
+            clientName: booking.clientName,
+            expertId: booking.expertId,
+            expertName,
+            serviceTitleEn: booking.serviceTitle?.en || serviceTitle,
+            serviceTitleAr: booking.serviceTitle?.ar,
+            date: booking.date,
+            time: booking.time,
+            cancelledByRole: callerRole,
+          }).catch((err) => console.error('[Cancel] Push notification failed:', err)),
         )
       }
 

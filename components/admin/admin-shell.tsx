@@ -14,6 +14,7 @@ import {
   FolderTree,
   Users,
   Shield,
+  Bell,
   ExternalLink,
   LogOut,
   Menu,
@@ -26,6 +27,7 @@ export interface AdminShellCounts {
   pendingServices: number
   totalExperts: number
   totalUsers: number
+  subscribedDevices?: number
 }
 
 interface AdminShellProps {
@@ -115,6 +117,13 @@ export function AdminShell({ children, user, counts }: AdminShellProps) {
       href: '/admin/users',
       icon: Shield,
       badge: counts.totalUsers || undefined,
+      badgeHighlight: false,
+    },
+    {
+      name: 'Push Notifications',
+      href: '/admin/notifications',
+      icon: Bell,
+      badge: counts.subscribedDevices || undefined,
       badgeHighlight: false,
     },
   ]

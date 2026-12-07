@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { NotificationSettingsCard } from '@/components/notifications/notification-settings-card'
 import { formatSlotLabel, formatDateLabel, formatFullDate, type DayAvailability, type TimeSlot } from '@/lib/data/availability'
 
 export interface ClientBooking {
@@ -1040,6 +1041,9 @@ export function ClientAccountManager({ user }: ClientAccountManagerProps) {
             })}
           </div>
         )}
+
+        {/* Push Notifications & Mobile Alerts Settings */}
+        <NotificationSettingsCard />
       </div>
 
       {/* ========================================================= */}

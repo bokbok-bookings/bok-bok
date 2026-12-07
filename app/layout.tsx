@@ -5,6 +5,7 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { SiteFooter } from '@/components/layout/site-footer'
 import { LanguageProvider } from '@/lib/i18n/language-context'
 import { DevGeoSwitcher } from '@/components/geo/dev-geo-switcher'
+import { ServiceWorkerRegistrar } from '@/components/pwa/sw-registrar'
 import './globals.css'
 
 const fontHeading = localFont({
@@ -49,10 +50,25 @@ export const metadata: Metadata = {
   authors: [{ name: 'Bok Bok', url: baseUrl }],
   creator: 'Bok Bok',
   publisher: 'Bok Bok',
+  applicationName: 'Bok Bok',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'Bok Bok',
+    statusBarStyle: 'default',
+  },
+  formatDetection: {
+    telephone: false,
+  },
   icons: {
-    icon: '/testFavsmall.png',
-    apple: '/testFavsmall.png',
-    shortcut: '/testFavsmall.png',
+    icon: [
+      { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [
+      { url: '/icons/apple-touch-icon-180x180.png', sizes: '180x180', type: 'image/png' },
+    ],
+    shortcut: '/icons/icon-192x192.png',
   },
   openGraph: {
     type: 'website',
@@ -97,7 +113,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: 'light',
-  themeColor: '#F8FAFC',
+  themeColor: '#142D4E',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
 }
 
 const organizationSchema = {
@@ -169,6 +188,7 @@ export default function RootLayout({
           {children}
           <SiteFooter />
           <DevGeoSwitcher />
+          <ServiceWorkerRegistrar />
         </LanguageProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

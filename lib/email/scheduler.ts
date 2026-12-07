@@ -11,6 +11,7 @@ import {
   type ExpertDoc,
 } from '@/lib/db'
 import { sendTransactionalEmail, processEmailRetries } from '@/lib/email/mailer'
+import { notifyConsultationReminder } from '@/lib/notifications/templates'
 import { getBookingRoleLinks } from '@/lib/booking/access'
 import { applyJoinTrackingAttendance } from '@/lib/booking/attendance'
 import { evaluateReviewEligibility } from '@/lib/booking/review-eligibility'
@@ -367,6 +368,27 @@ export async function processAutomatedReminders(): Promise<{
           })
         }
 
+        if (booking._id) {
+          await notifyConsultationReminder({
+            bookingId: booking._id,
+            reference: booking.reference,
+            clientId: booking.clientId,
+            clientEmail: booking.clientEmail,
+            clientName: booking.clientName,
+            expertId: booking.expertId,
+            expertName,
+            serviceTitleEn: booking.serviceTitle?.en || serviceTitle,
+            serviceTitleAr: booking.serviceTitle?.ar,
+            date: booking.date,
+            time: booking.time,
+            reminderKey: `day_of_${booking.date}_${booking.time}`,
+            titleEn: 'Consultation Today!',
+            bodyEn: `Reminder: "${serviceTitle}" is today at ${booking.time}.`,
+            titleAr: 'تذكير: جلستك اليوم!',
+            bodyAr: `تذكير بموعد "${booking.serviceTitle?.ar || serviceTitle}" اليوم الساعة ${booking.time}.`,
+          }).catch((err) => console.error('[Scheduler] Day-of push failed:', err))
+        }
+
         dayOfReminders++
       }
     }
@@ -453,6 +475,27 @@ export async function processAutomatedReminders(): Promise<{
             html: expertEmailData.html,
             text: expertEmailData.text,
           })
+        }
+
+        if (booking._id) {
+          await notifyConsultationReminder({
+            bookingId: booking._id,
+            reference: booking.reference,
+            clientId: booking.clientId,
+            clientEmail: booking.clientEmail,
+            clientName: booking.clientName,
+            expertId: booking.expertId,
+            expertName,
+            serviceTitleEn: booking.serviceTitle?.en || serviceTitle,
+            serviceTitleAr: booking.serviceTitle?.ar,
+            date: booking.date,
+            time: booking.time,
+            reminderKey: `before_session_${booking.date}_${booking.time}`,
+            titleEn: `Starting in ${reminderIntervalMins} minutes!`,
+            bodyEn: `"${serviceTitle}" starts soon at ${booking.time}. Tap to open your session.`,
+            titleAr: `تبدأ جلستك خلال ${reminderIntervalMins} دقيقة!`,
+            bodyAr: `جلسة "${booking.serviceTitle?.ar || serviceTitle}" تبدأ الساعة ${booking.time}. اضغط لفتح الجلسة.`,
+          }).catch((err) => console.error('[Scheduler] Before-session push failed:', err))
         }
 
         beforeSessionReminders++

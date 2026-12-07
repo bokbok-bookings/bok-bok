@@ -5,6 +5,7 @@ import { verifySession } from '@/lib/auth/dal'
 import {
   getBookingsCollection,
   getExpertsCollection,
+  getPushSubscriptionsCollection,
   getServicesCollection,
   getUsersCollection,
 } from '@/lib/db'
@@ -32,14 +33,16 @@ export default async function AdminLayout({
     pendingServices: 0,
     totalExperts: 0,
     totalUsers: 0,
+    subscribedDevices: 0,
   }
 
   try {
-    const [bookingsCol, expertsCol, servicesCol, usersCol] = await Promise.all([
+    const [bookingsCol, expertsCol, servicesCol, usersCol, pushSubsCol] = await Promise.all([
       getBookingsCollection(),
       getExpertsCollection(),
       getServicesCollection(),
       getUsersCollection(),
+      getPushSubscriptionsCollection(),
     ])
 
     const [
@@ -48,6 +51,7 @@ export default async function AdminLayout({
       pendingServices,
       totalExperts,
       totalUsers,
+      subscribedDevices,
     ] = await Promise.all([
       bookingsCol.countDocuments({
         status: { $in: ['awaiting_verification', 'pending', 'awaiting_payment'] },
@@ -62,6 +66,7 @@ export default async function AdminLayout({
       }),
       expertsCol.countDocuments({ isDeleted: { $ne: true } }),
       usersCol.countDocuments({}),
+      pushSubsCol.countDocuments({ isActive: true }),
     ])
 
     counts = {
@@ -70,6 +75,7 @@ export default async function AdminLayout({
       pendingServices,
       totalExperts,
       totalUsers,
+      subscribedDevices,
     }
   } catch (err) {
     console.warn('Failed to fetch admin sidebar counts:', err)

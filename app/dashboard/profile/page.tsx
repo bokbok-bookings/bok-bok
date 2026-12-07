@@ -10,6 +10,7 @@ import {
   isAllowedMvpSubcategory,
 } from '@/lib/data/categories'
 import { CloudinaryUploadWidget } from '@/components/ui/cloudinary-upload-widget'
+import { NotificationSettingsCard } from '@/components/notifications/notification-settings-card'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Lock, Plus, Trash2, FileText, Building2, UserCheck, CreditCard, CheckCircle2, Clock } from 'lucide-react'
 
@@ -1085,6 +1086,11 @@ export default function ExpertProfilePage() {
           </button>
         </div>
       </form>
+
+      {/* Push Notifications & Mobile Alerts Settings */}
+      <div className="pt-2">
+        <NotificationSettingsCard />
+      </div>
 
       {/* Saved Confirmation Popup Modal */}
       {saveModalOpen && (

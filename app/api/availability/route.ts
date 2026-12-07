@@ -15,6 +15,7 @@ import { getSession } from '@/lib/auth/session'
 import { isAllowedMvpCategory, isAllowedMvpSubcategory } from '@/lib/data/categories'
 import { computeSessionBounds, getAppBaseUrl, resolveExpertContact } from '@/lib/email/scheduler'
 import { sendTransactionalEmail } from '@/lib/email/mailer'
+import { notifyBookingCreated } from '@/lib/notifications/templates'
 import {
   renderBookingReceivedEmail,
   renderBookingConfirmationEmail,
@@ -860,6 +861,22 @@ export async function POST(request: Request) {
         html: adminEmailData.html,
         text: adminEmailData.text,
       })
+
+      if (booking._id) {
+        await notifyBookingCreated({
+          bookingId: booking._id,
+          reference,
+          clientId: booking.clientId,
+          clientEmail: booking.clientEmail,
+          clientName: booking.clientName,
+          expertId: booking.expertId,
+          expertName,
+          serviceTitleEn: verifiedServiceTitle?.en || title,
+          serviceTitleAr: verifiedServiceTitle?.ar,
+          date: booking.date,
+          time: booking.time,
+        }).catch((err) => console.error('[Booking Created] Push notification failed:', err))
+      }
     } catch (emailErr) {
       console.error('Failed to send admin booking notification email:', emailErr)
     }

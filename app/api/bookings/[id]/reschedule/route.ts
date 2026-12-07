@@ -9,6 +9,7 @@ import {
 } from '@/lib/email/scheduler'
 import { sendTransactionalEmail } from '@/lib/email/mailer'
 import { renderRescheduleConfirmedEmail } from '@/lib/email/templates'
+import { notifyBookingRescheduled } from '@/lib/notifications/templates'
 import { updateCalendarEvent } from '@/lib/google-calendar'
 import {
   calculateEligibleRefund,
@@ -307,6 +308,25 @@ export async function POST(request: Request, context: RouteContext) {
           html: expertEmailData.html,
           text: expertEmailData.text,
         })
+      }
+
+      if (booking._id) {
+        await notifyBookingRescheduled({
+          bookingId: booking._id,
+          reference: booking.reference,
+          clientId: booking.clientId,
+          clientEmail: booking.clientEmail,
+          clientName: booking.clientName,
+          expertId: booking.expertId,
+          expertName,
+          serviceTitleEn: booking.serviceTitle?.en || serviceTitle,
+          serviceTitleAr: booking.serviceTitle?.ar,
+          date: newDate,
+          time: newTime,
+          previousDate: booking.date,
+          previousTime: booking.time,
+          changedByRole: callerRole,
+        }).catch((err) => console.error('[Reschedule] Push notification failed:', err))
       }
     } catch (emailErr) {
       console.error('[Reschedule] Failed to send notification email:', emailErr)

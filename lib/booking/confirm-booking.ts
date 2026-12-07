@@ -12,6 +12,7 @@ import { getBookingRoleLinks } from '@/lib/booking/access'
 import { renderBookingConfirmationEmail } from '@/lib/email/templates'
 import { confirmBookingAndCreateCalendar } from '@/lib/google-calendar'
 import { resolveFailureReason } from '@/lib/kashier'
+import { notifyBookingConfirmed } from '@/lib/notifications/templates'
 
 export interface ConfirmPaidBookingResult {
   success: boolean
@@ -208,6 +209,21 @@ export async function confirmPaidBooking(
         text: expertEmailData.text,
       }).catch((err) => console.error('[Kashier Confirm] Expert email failed:', err))
     }
+
+    // Push notifications to Client and Expert (non-blocking)
+    await notifyBookingConfirmed({
+      bookingId,
+      reference,
+      clientId: booking.clientId,
+      clientEmail: booking.clientEmail,
+      clientName: booking.clientName,
+      expertId: booking.expertId,
+      expertName,
+      serviceTitleEn: booking.serviceTitle?.en || serviceTitleStr,
+      serviceTitleAr: booking.serviceTitle?.ar,
+      date: booking.date,
+      time: booking.time,
+    }).catch((err) => console.error('[Kashier Confirm] Push notification failed:', err))
   } catch (emailErr) {
     console.error('[Kashier Confirm] Email notification error:', emailErr)
   }
