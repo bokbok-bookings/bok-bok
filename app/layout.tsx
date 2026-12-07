@@ -6,6 +6,7 @@ import { SiteFooter } from '@/components/layout/site-footer'
 import { LanguageProvider } from '@/lib/i18n/language-context'
 import { DevGeoSwitcher } from '@/components/geo/dev-geo-switcher'
 import { ServiceWorkerRegistrar } from '@/components/pwa/sw-registrar'
+import { PushPromptBanner } from '@/components/notifications/push-prompt-banner'
 import './globals.css'
 
 const fontHeading = localFont({
@@ -189,6 +190,7 @@ export default function RootLayout({
           <SiteFooter />
           <DevGeoSwitcher />
           <ServiceWorkerRegistrar />
+          <PushPromptBanner />
         </LanguageProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

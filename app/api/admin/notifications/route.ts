@@ -34,7 +34,7 @@ export async function GET() {
     ])
 
     const [activeSubs, recentBroadcasts] = await Promise.all([
-      subsCol.find({ isActive: true }).project({ userId: 1, role: 1, device: 1 }).toArray(),
+      subsCol.find({ isActive: true }).project({ userId: 1, visitorId: 1, role: 1, device: 1 }).toArray(),
       logsCol
         .find({ type: 'ADMIN_BROADCAST' })
         .sort({ createdAt: -1 })
@@ -46,14 +46,18 @@ export async function GET() {
     const uniqueClients = new Set<string>()
     const uniqueExperts = new Set<string>()
     const uniqueAdmins = new Set<string>()
+    const uniqueGuests = new Set<string>()
 
     for (const sub of activeSubs) {
       const uid = sub.userId?.toString()
-      if (!uid) continue
-      uniqueUserIds.add(uid)
-      if (sub.role === 'client') uniqueClients.add(uid)
-      else if (sub.role === 'expert') uniqueExperts.add(uid)
-      else if (sub.role === 'admin') uniqueAdmins.add(uid)
+      if (uid) {
+        uniqueUserIds.add(uid)
+        if (sub.role === 'client') uniqueClients.add(uid)
+        else if (sub.role === 'expert') uniqueExperts.add(uid)
+        else if (sub.role === 'admin') uniqueAdmins.add(uid)
+      } else {
+        uniqueGuests.add(sub.visitorId || sub._id?.toString() || 'guest')
+      }
     }
 
     return NextResponse.json({
@@ -61,10 +65,11 @@ export async function GET() {
       configured: isWebPushConfigured(),
       stats: {
         totalDevices: activeSubs.length,
-        uniqueUsers: uniqueUserIds.size,
+        uniqueUsers: uniqueUserIds.size + uniqueGuests.size,
         clients: uniqueClients.size,
         experts: uniqueExperts.size,
         admins: uniqueAdmins.size,
+        guests: uniqueGuests.size,
       },
       recentBroadcasts: recentBroadcasts.map((log) => ({
         id: log._id?.toString(),
@@ -110,6 +115,7 @@ export async function POST(request: Request) {
       | 'clients'
       | 'experts'
       | 'admins'
+      | 'guests'
       | 'email'
     const targetEmail = typeof body.targetEmail === 'string' ? body.targetEmail.trim().toLowerCase() : ''
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : ''
@@ -139,6 +145,8 @@ export async function POST(request: Request) {
       filter.role = 'expert'
     } else if (audience === 'admins') {
       filter.role = 'admin'
+    } else if (audience === 'guests') {
+      filter.role = 'guest'
     } else if (audience === 'email') {
       if (!targetEmail) {
         return NextResponse.json(
@@ -171,20 +179,30 @@ export async function POST(request: Request) {
       )
     }
 
-    // Respect user-level pushEnabled preference (default true if unset)
-    const uniqueUserIds = Array.from(new Set(subscriptions.map((s) => s.userId.toString())))
-    const users = await usersCol
-      .find(
-        { _id: { $in: uniqueUserIds.map((id) => new ObjectId(id)) } },
-        { projection: { _id: 1, notificationPreferences: 1 } },
-      )
-      .toArray()
+    // Respect user-level pushEnabled preference for logged-in users (guests are enabled by default)
+    const uniqueUserIds = Array.from(
+      new Set(
+        subscriptions
+          .map((s) => s.userId?.toString())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    )
+    const users =
+      uniqueUserIds.length > 0
+        ? await usersCol
+            .find(
+              { _id: { $in: uniqueUserIds.map((id) => new ObjectId(id)) } },
+              { projection: { _id: 1, notificationPreferences: 1 } },
+            )
+            .toArray()
+        : []
 
     const userPrefsMap = new Map(
       users.map((u) => [u._id.toString(), u.notificationPreferences]),
     )
 
     const eligibleSubs = subscriptions.filter((sub) => {
+      if (!sub.userId) return true
       const prefs = userPrefsMap.get(sub.userId.toString())
       return prefs?.pushEnabled !== false
     })
@@ -210,7 +228,7 @@ export async function POST(request: Request) {
       const batch = eligibleSubs.slice(i, i + BATCH_SIZE)
       const results = await Promise.all(
         batch.map((sub) => {
-          const prefs = userPrefsMap.get(sub.userId.toString())
+          const prefs = sub.userId ? userPrefsMap.get(sub.userId.toString()) : undefined
           const lang: 'en' | 'ar' =
             sub.language || prefs?.preferredLanguage || 'en'
           const finalTitle = lang === 'ar' && titleAr ? titleAr : title
@@ -243,7 +261,9 @@ export async function POST(request: Request) {
       }
     }
 
-    const targetedUsers = new Set(eligibleSubs.map((s) => s.userId.toString())).size
+    const targetedUsers = new Set(
+      eligibleSubs.map((s) => s.userId?.toString() || s.visitorId || s.endpoint),
+    ).size
 
     await logsCol
       .insertOne({

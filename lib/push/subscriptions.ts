@@ -79,36 +79,43 @@ export function validatePushSubscriptionInput(body: any): {
 }
 
 /**
- * Upserts a push subscription for an authenticated user.
+ * Upserts a push subscription for either an authenticated user or a guest visitor.
  * Prevents duplicates by keying on unique `endpoint`.
  * Supports multiple devices per user.
  */
 export async function upsertPushSubscription(params: {
-  userId: string | ObjectId
-  role: UserRole
+  userId?: string | ObjectId | null
+  visitorId?: string | null
+  role: UserRole | 'guest'
   endpoint: string
   keys: { p256dh: string; auth: string }
   userAgent: string
   language?: 'en' | 'ar'
 }): Promise<PushSubscriptionDoc> {
   const col = await getPushSubscriptionsCollection()
-  const userObjId = toObjectId(params.userId)
+  const userObjId = params.userId ? toObjectId(params.userId) : undefined
   const now = new Date()
   const device = parseDeviceInfo(params.userAgent)
+
+  const setFields: Record<string, any> = {
+    role: params.role,
+    endpoint: params.endpoint,
+    keys: params.keys,
+    device,
+    ...(params.language ? { language: params.language } : {}),
+    ...(params.visitorId ? { visitorId: params.visitorId } : {}),
+    isActive: true,
+    updatedAt: now,
+  }
+
+  if (userObjId) {
+    setFields.userId = userObjId
+  }
 
   await col.updateOne(
     { endpoint: params.endpoint },
     {
-      $set: {
-        userId: userObjId,
-        role: params.role,
-        endpoint: params.endpoint,
-        keys: params.keys,
-        device,
-        ...(params.language ? { language: params.language } : {}),
-        isActive: true,
-        updatedAt: now,
-      },
+      $set: setFields,
       $setOnInsert: {
         createdAt: now,
       },
@@ -118,6 +125,45 @@ export async function upsertPushSubscription(params: {
 
   const doc = await col.findOne({ endpoint: params.endpoint })
   return doc!
+}
+
+/**
+ * Links guest push subscriptions (matched by visitorId or endpoint) to an authenticated user
+ * upon login or registration.
+ */
+export async function syncVisitorPushSubscriptions(params: {
+  userId: string | ObjectId
+  role: UserRole
+  visitorId?: string | null
+  endpoint?: string | null
+}): Promise<number> {
+  const conditions: Record<string, any>[] = []
+  if (params.visitorId && params.visitorId.trim()) {
+    conditions.push({ visitorId: params.visitorId.trim() })
+  }
+  if (params.endpoint && params.endpoint.trim()) {
+    conditions.push({ endpoint: params.endpoint.trim() })
+  }
+  if (conditions.length === 0) return 0
+
+  const col = await getPushSubscriptionsCollection()
+  const userObjId = toObjectId(params.userId)
+
+  const res = await col.updateMany(
+    {
+      $or: conditions,
+      isActive: true,
+    },
+    {
+      $set: {
+        userId: userObjId,
+        role: params.role,
+        updatedAt: new Date(),
+      },
+    },
+  )
+
+  return res.modifiedCount
 }
 
 export async function removePushSubscription(params: {

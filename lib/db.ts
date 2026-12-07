@@ -152,8 +152,9 @@ export interface PushDeviceInfo {
 
 export interface PushSubscriptionDoc {
   _id?: ObjectId
-  userId: ObjectId
-  role: UserRole
+  userId?: ObjectId
+  visitorId?: string
+  role: UserRole | 'guest'
   endpoint: string
   keys: {
     p256dh: string
@@ -1008,6 +1009,7 @@ export async function ensureDbIndexes(): Promise<void> {
         // Push subscriptions & notification logs indexes
         safeCreateIndex(db.collection('push_subscriptions'), { endpoint: 1 }, { unique: true }),
         safeCreateIndex(db.collection('push_subscriptions'), { userId: 1, isActive: 1 }),
+        safeCreateIndex(db.collection('push_subscriptions'), { visitorId: 1, isActive: 1 }, { sparse: true }),
         safeCreateIndex(db.collection('notification_logs'), { userId: 1, createdAt: -1 }),
         safeCreateIndex(db.collection('notification_logs'), { dedupeKey: 1 }, { sparse: true }),
       ])

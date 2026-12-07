@@ -33,6 +33,7 @@ interface PushStats {
   clients: number
   experts: number
   admins: number
+  guests: number
 }
 
 const URL_PRESETS = [
@@ -51,10 +52,11 @@ export default function AdminNotificationsPage() {
     clients: 0,
     experts: 0,
     admins: 0,
+    guests: 0,
   })
   const [logs, setLogs] = useState<BroadcastLog[]>([])
 
-  const [audience, setAudience] = useState<'all' | 'clients' | 'experts' | 'admins' | 'email'>('all')
+  const [audience, setAudience] = useState<'all' | 'clients' | 'experts' | 'admins' | 'guests' | 'email'>('all')
   const [targetEmail, setTargetEmail] = useState('')
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -179,7 +181,7 @@ export default function AdminNotificationsPage() {
       )}
 
       {/* Subscriber Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="rounded-2xl bg-white border border-[#E2E8F0] p-4 shadow-xs">
           <div className="flex items-center justify-between text-[#64748B] text-xs font-semibold">
             <span>Active Devices</span>
@@ -190,7 +192,7 @@ export default function AdminNotificationsPage() {
 
         <div className="rounded-2xl bg-white border border-[#E2E8F0] p-4 shadow-xs">
           <div className="flex items-center justify-between text-[#64748B] text-xs font-semibold">
-            <span>Subscribed Users</span>
+            <span>Total Subscribers</span>
             <Users className="size-4 text-[#142D4E]" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#142D4E]">{stats.uniqueUsers}</p>
@@ -210,6 +212,14 @@ export default function AdminNotificationsPage() {
             <Briefcase className="size-4 text-[#FCAD35]" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#142D4E]">{stats.experts}</p>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-[#E2E8F0] p-4 shadow-xs">
+          <div className="flex items-center justify-between text-[#64748B] text-xs font-semibold">
+            <span>Guests</span>
+            <Users className="size-4 text-sky-600" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-[#142D4E]">{stats.guests}</p>
         </div>
       </div>
 
@@ -247,12 +257,13 @@ export default function AdminNotificationsPage() {
           <label className="block text-xs font-bold uppercase tracking-wider text-[#64748B]">
             Target Audience
           </label>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
             {(
               [
-                { id: 'all', label: `All Users (${stats.uniqueUsers})` },
+                { id: 'all', label: `All (${stats.uniqueUsers})` },
                 { id: 'clients', label: `Customers (${stats.clients})` },
                 { id: 'experts', label: `Experts (${stats.experts})` },
+                { id: 'guests', label: `Guests (${stats.guests})` },
                 { id: 'admins', label: `Admins (${stats.admins})` },
                 { id: 'email', label: 'Specific Email' },
               ] as const
